@@ -229,11 +229,11 @@ export class PayloadSearch {
     this.editor = editor;
     if (editor) editor.addEventListener("input", this.onEditorInput);
     this.input.placeholder = editor
-      ? "Find in mock JSON"
+      ? "Find in override JSON"
       : this.previewPlaceholder;
     this.input.setAttribute(
       "aria-label",
-      editor ? "Find in mock JSON" : this.previewLabel,
+      editor ? "Find in override JSON" : this.previewLabel,
     );
     if (!this.bar.hidden) this.search();
   }

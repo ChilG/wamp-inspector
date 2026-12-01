@@ -14,12 +14,12 @@
   const MAX_PENDING_CALLS = 512;
   const MAX_SAMPLES = 128;
   const MAX_SAMPLE_CHARACTERS = 8 * 1024 * 1024;
-  const MAX_MOCK_BODY_CHARACTERS = 1_048_576;
+  const MAX_OVERRIDE_BODY_CHARACTERS = 1_048_576;
   const MAX_CALL_NAME_CHARACTERS = 16 * 1024;
   const MAX_RELOAD_ENDPOINT_CHARACTERS = 16 * 1024;
   const MAX_RELOAD_TOKEN_CHARACTERS = 128;
   const MAX_RELOAD_PACKET_CHARACTERS =
-    2 * MAX_MOCK_BODY_CHARACTERS +
+    2 * MAX_OVERRIDE_BODY_CHARACTERS +
     6 * (MAX_CALL_NAME_CHARACTERS + MAX_RELOAD_ENDPOINT_CHARACTERS) +
     4096;
   const readSocketUrl = Function.call.bind(
@@ -44,19 +44,19 @@
   const mapSize = Function.call.bind(
     Object.getOwnPropertyDescriptor(Map.prototype, "size").get,
   );
-  const mockSockets = new NativeMap();
+  const overrideSockets = new NativeMap();
   const startupSettlements = [];
   let oneShotRule = null;
   const persistentRules = new NativeMap();
   const persistentVersions = new NativeMap();
-  const canceledMocks = new NativeMap();
+  const canceledOverrides = new NativeMap();
   let receivedRestore = false;
   let socketSeq = 0;
   let messageSeq = 0;
 
   window.addEventListener("pagehide", (event) => {
     if (!event.isTrusted || !event.persisted) return;
-    // A document returning from BFCache may no longer have a configured mock.
+    // A document returning from BFCache may no longer have a configured override.
     for (const { token } of mapValues(persistentRules))
       setEntry(persistentVersions, token, Infinity);
     clearEntries(persistentRules);
@@ -172,7 +172,7 @@
   function readEditedBody(resultBody) {
     if (
       typeof resultBody !== "string" ||
-      resultBody.length > MAX_MOCK_BODY_CHARACTERS
+      resultBody.length > MAX_OVERRIDE_BODY_CHARACTERS
     )
       return null;
     const body = parseJsonPayload(resultBody);
@@ -219,7 +219,7 @@
     if (onSourceChanged !== rule?.onSourceChanged) onSourceChanged?.(null);
   }
 
-  function createMockState(socketId, endpoint, onSourceChanged) {
+  function createOverrideState(socketId, endpoint, onSourceChanged) {
     const pendingCalls = new NativeMap();
     const samples = new NativeMap();
     let sampleCharacters = 0;
@@ -238,7 +238,7 @@
       if (oneShotRule?.call === call) {
         const { token } = oneShotRule;
         replaceOneShotRule(null);
-        if (token) dispatchPrivateMockEvent("reload-consumed", token);
+        if (token) dispatchPrivateOverrideEvent("reload-consumed", token);
       }
     }
 
@@ -348,7 +348,7 @@
         onSourceChanged(callMessageId);
       }
       if (reloadBody !== null)
-        dispatchPrivateMockEvent(
+        dispatchPrivateOverrideEvent(
           "reload-armed",
           stringifyJson({
             __proto__: null,
@@ -396,7 +396,7 @@
             value: rawText,
             configurable: true,
           });
-          return { ...payload, rawText, parsed, mocked: true };
+          return { ...payload, rawText, parsed, overridden: true };
         } catch {
           // An event that cannot be extended still delivers its original data.
         }
@@ -411,7 +411,7 @@
       const { token } = oneShotRule;
       replaceOneShotRule(null);
       // A closed socket does not consume the saved rule for a future reload.
-      if (token) dispatchPrivateMockEvent("reload-detached", token);
+      if (token) dispatchPrivateOverrideEvent("reload-detached", token);
     }
 
     return {
@@ -442,7 +442,8 @@
         }
       }
       const raw = stringifyJson(snapshot);
-      return typeof raw === "string" && raw.length <= MAX_MOCK_BODY_CHARACTERS
+      return typeof raw === "string" &&
+        raw.length <= MAX_OVERRIDE_BODY_CHARACTERS
         ? raw
         : null;
     } catch {
@@ -450,7 +451,7 @@
     }
   }
 
-  function restoreMock(detail) {
+  function restoreOverride(detail) {
     if (
       typeof detail !== "string" ||
       detail.length > MAX_RELOAD_PACKET_CHARACTERS
@@ -497,12 +498,12 @@
       }
       return true;
     }
-    if (receivedRestore || getEntry(canceledMocks, token)) return false;
+    if (receivedRestore || getEntry(canceledOverrides, token)) return false;
     receivedRestore = true;
     const nextRule = { __proto__: null, token, procedure, topic, body };
     let earliest;
     let owner;
-    for (const socket of mapValues(mockSockets)) {
+    for (const socket of mapValues(overrideSockets)) {
       const call = socket.findPendingCall(nextRule);
       if (call && (!earliest || call.messageId < earliest.messageId)) {
         earliest = call;
@@ -522,7 +523,7 @@
     }
     startupSettlements.length = 0;
     if (missed) {
-      dispatchPrivateMockEvent("reload-consumed", token);
+      dispatchPrivateOverrideEvent("reload-consumed", token);
       return false;
     }
     replaceOneShotRule(nextRule);
@@ -532,18 +533,21 @@
 
   // Transfer the detached node to the isolated script at document_start.
   // Keep commands and rule metadata off the page's window message bus.
-  const mockChannel = document.createElement("span");
-  const MockStateEvent = CustomEvent;
-  const dispatchMockEvent = mockChannel.dispatchEvent.bind(mockChannel);
-  function dispatchPrivateMockEvent(type, detail) {
-    dispatchMockEvent(new MockStateEvent(`wamp-inspector:${type}`, { detail }));
+  const overrideChannel = document.createElement("span");
+  const OverrideStateEvent = CustomEvent;
+  const dispatchOverrideEvent =
+    overrideChannel.dispatchEvent.bind(overrideChannel);
+  function dispatchPrivateOverrideEvent(type, detail) {
+    dispatchOverrideEvent(
+      new OverrideStateEvent(`wamp-inspector:${type}`, { detail }),
+    );
   }
   // Keep page overrides of the event methods from observing the detached node.
   const readDetail = Function.call.bind(
     Object.getOwnPropertyDescriptor(CustomEvent.prototype, "detail").get,
   );
   const acceptCommand = Function.call.bind(Event.prototype.preventDefault);
-  mockChannel.addEventListener("wamp-inspector:arm", (event) => {
+  overrideChannel.addEventListener("wamp-inspector:arm", (event) => {
     const command = parseJsonPayload(readDetail(event));
     if (!Array.isArray(command) || command.length < 3 || command.length > 6)
       return;
@@ -557,7 +561,7 @@
     const resultBody =
       command.length >= 5 && command[3] === null ? undefined : command[3];
     if (
-      getEntry(mockSockets, socketId)?.arm(
+      getEntry(overrideSockets, socketId)?.arm(
         callMessageId,
         resultMessageId,
         resultBody,
@@ -567,18 +571,24 @@
     )
       acceptCommand(event);
   });
-  mockChannel.addEventListener("wamp-inspector:restore-mock", (event) => {
-    if (restoreMock(readDetail(event))) acceptCommand(event);
-  });
-  mockChannel.addEventListener("wamp-inspector:cancel-mock", (event) => {
-    const token = readDetail(event);
-    if (!isReloadToken(token)) return;
-    setEntry(canceledMocks, token, true);
-    if (oneShotRule?.token === token) replaceOneShotRule(null);
-  });
+  overrideChannel.addEventListener(
+    "wamp-inspector:restore-override",
+    (event) => {
+      if (restoreOverride(readDetail(event))) acceptCommand(event);
+    },
+  );
+  overrideChannel.addEventListener(
+    "wamp-inspector:cancel-override",
+    (event) => {
+      const token = readDetail(event);
+      if (!isReloadToken(token)) return;
+      setEntry(canceledOverrides, token, true);
+      if (oneShotRule?.token === token) replaceOneShotRule(null);
+    },
+  );
   document.dispatchEvent(
-    new FocusEvent("wamp-inspector:mock-channel", {
-      relatedTarget: mockChannel,
+    new FocusEvent("wamp-inspector:override-channel", {
+      relatedTarget: overrideChannel,
     }),
   );
 
@@ -590,7 +600,7 @@
 
     const socketId = ++socketSeq;
     const endpoint = readSocketUrl(socket);
-    let mockState = null;
+    let overrideState = null;
 
     function emit(eventType) {
       postSocketEvent({
@@ -630,25 +640,25 @@
       emitMessage("sent", messageId, payload);
       const result = nativeSend(data);
       if (socket.readyState === NativeWebSocket.OPEN) {
-        mockState?.trackCall(payload.parsed, messageId);
+        overrideState?.trackCall(payload.parsed, messageId);
       }
       return result;
     };
 
     socket.addEventListener("open", () => {
       if (readSocketProtocol(socket) === "wamp.2.json") {
-        const state = createMockState(
+        const state = createOverrideState(
           socketId,
           endpoint,
-          (mockSourceMessageId) => {
-            dispatchPrivateMockEvent(
-              "mock-state",
-              stringifyJson([socketId, mockSourceMessageId]),
+          (overrideSourceMessageId) => {
+            dispatchPrivateOverrideEvent(
+              "override-state",
+              stringifyJson([socketId, overrideSourceMessageId]),
             );
           },
         );
-        mockState = state;
-        setEntry(mockSockets, socketId, {
+        overrideState = state;
+        setEntry(overrideSockets, socketId, {
           arm: (
             callMessageId,
             resultMessageId,
@@ -675,9 +685,9 @@
     });
     socket.addEventListener("error", () => emit("error"));
     socket.addEventListener("close", () => {
-      deleteEntry(mockSockets, socketId);
-      mockState?.detach();
-      mockState = null;
+      deleteEntry(overrideSockets, socketId);
+      overrideState?.detach();
+      overrideState = null;
       emit("close");
     });
     socket.addEventListener(
@@ -686,7 +696,7 @@
         const payload = normalizePayload(event.data);
         const messageId = ++messageSeq;
         const received =
-          mockState?.receive(event, payload, messageId) ?? payload;
+          overrideState?.receive(event, payload, messageId) ?? payload;
         emitMessage("received", messageId, received);
       },
       true,

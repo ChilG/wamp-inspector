@@ -1,19 +1,22 @@
-const MAX_MOCK_BODY_CHARACTERS = 1_048_576;
+const MAX_OVERRIDE_BODY_CHARACTERS = 1_048_576;
 const MAX_RELOAD_TOKEN_CHARACTERS = 128;
 const RELOAD_RETRY_DELAYS = [5, 10, 20, 40, 80, 160];
 const RELOAD_LOOKUP_BUDGET_MS = 350;
 let reportedForwardingError = false;
-let mockChannel = null;
+let overrideChannel = null;
 
 // The isolated script starts first in the manifest and retains the hook's
 // detached channel before page scripts can register listeners.
 document.addEventListener(
-  "wamp-inspector:mock-channel",
+  "wamp-inspector:override-channel",
   (event) => {
     const channel = event.relatedTarget;
     if (!channel) return;
-    mockChannel = channel;
-    channel.addEventListener("wamp-inspector:mock-state", forwardMockState);
+    overrideChannel = channel;
+    channel.addEventListener(
+      "wamp-inspector:override-state",
+      forwardOverrideState,
+    );
     channel.addEventListener(
       "wamp-inspector:reload-consumed",
       forwardReloadConsumed,
@@ -22,7 +25,7 @@ document.addEventListener(
       "wamp-inspector:reload-detached",
       forwardReloadDetached,
     );
-    void restoreReloadMock(channel);
+    void restoreReloadOverride(channel);
   },
   { once: true },
 );
@@ -33,7 +36,7 @@ function forwardInspectorMessage(event) {
     event.source !== window ||
     data?.source !== "wamp-inspector" ||
     (data.type !== "ws-event" && data.type !== "ws-message") ||
-    (data.type === "ws-event" && data.payload?.eventType === "mock-state")
+    (data.type === "ws-event" && data.payload?.eventType === "override-state")
   )
     return;
   return forwardRuntimeMessage({
@@ -51,20 +54,21 @@ function parseDetail(event) {
   }
 }
 
-function forwardMockState(event) {
+function forwardOverrideState(event) {
   const status = parseDetail(event);
   if (!Array.isArray(status) || status.length !== 2) return;
-  const [id, mockSourceMessageId] = status;
+  const [id, overrideSourceMessageId] = status;
   if (
     !Number.isSafeInteger(id) ||
     id < 1 ||
-    (mockSourceMessageId !== null &&
-      (!Number.isSafeInteger(mockSourceMessageId) || mockSourceMessageId < 1))
+    (overrideSourceMessageId !== null &&
+      (!Number.isSafeInteger(overrideSourceMessageId) ||
+        overrideSourceMessageId < 1))
   )
     return;
   return forwardRuntimeMessage({
     type: "ws-event",
-    payload: { id, eventType: "mock-state", mockSourceMessageId },
+    payload: { id, eventType: "override-state", overrideSourceMessageId },
   });
 }
 
@@ -87,7 +91,7 @@ function isReloadRule(rule) {
     rule.procedure.length > 0 &&
     (rule.topic === null || typeof rule.topic === "string") &&
     typeof rule.resultBody === "string" &&
-    rule.resultBody.length <= MAX_MOCK_BODY_CHARACTERS &&
+    rule.resultBody.length <= MAX_OVERRIDE_BODY_CHARACTERS &&
     (rule.persistent === undefined ||
       (typeof rule.persistent?.enabled === "boolean" &&
         Number.isSafeInteger(rule.persistent.revision) &&
@@ -95,21 +99,21 @@ function isReloadRule(rule) {
   );
 }
 
-async function restoreReloadMock(channel) {
+async function restoreReloadOverride(channel) {
   const now = () => globalThis.performance?.now() ?? Date.now();
   const deadline = now() + RELOAD_LOOKUP_BUDGET_MS;
-  const request = { type: "get-reload-mock" };
+  const request = { type: "get-reload-override" };
   try {
     let rules;
     for (let attempt = 0; ; attempt += 1) {
-      if (mockChannel !== channel) return;
+      if (overrideChannel !== channel) return;
       const runtime = globalThis.chrome?.runtime;
       if (!runtime?.id) {
         stopForwarding();
         return;
       }
       const response = await runtime.sendMessage(request);
-      if (mockChannel !== channel) return;
+      if (overrideChannel !== channel) return;
 
       rules = Array.isArray(response?.rules)
         ? response.rules.filter(isReloadRule)
@@ -122,9 +126,9 @@ async function restoreReloadMock(channel) {
     }
     const oneShot = rules.find((rule) => !rule.persistent) ?? null;
     for (const rule of [oneShot, ...rules.filter((rule) => rule.persistent)]) {
-      if (deliverReloadMock(channel, rule) && rule)
+      if (deliverReloadOverride(channel, rule) && rule)
         void forwardRuntimeMessage({
-          type: "mock-reload-readiness",
+          type: "override-reload-readiness",
           token: rule.token,
           ready: rule.persistent?.enabled !== false,
           ...(rule.persistent ? { revision: rule.persistent.revision } : {}),
@@ -135,9 +139,9 @@ async function restoreReloadMock(channel) {
   }
 }
 
-function deliverReloadMock(channel, rule) {
+function deliverReloadOverride(channel, rule) {
   return !channel.dispatchEvent(
-    new CustomEvent("wamp-inspector:restore-mock", {
+    new CustomEvent("wamp-inspector:restore-override", {
       cancelable: true,
       detail: JSON.stringify(rule),
     }),
@@ -147,14 +151,14 @@ function deliverReloadMock(channel, rule) {
 function forwardReloadConsumed(event) {
   const token = event.detail;
   if (isReloadToken(token))
-    return forwardRuntimeMessage({ type: "mock-reload-consumed", token });
+    return forwardRuntimeMessage({ type: "override-reload-consumed", token });
 }
 
 function forwardReloadDetached(event) {
   const token = event.detail;
   if (isReloadToken(token))
     return forwardRuntimeMessage({
-      type: "mock-reload-readiness",
+      type: "override-reload-readiness",
       token,
       ready: false,
     });
@@ -162,19 +166,19 @@ function forwardReloadDetached(event) {
 
 function stopForwarding() {
   window.removeEventListener("message", forwardInspectorMessage);
-  mockChannel?.removeEventListener(
-    "wamp-inspector:mock-state",
-    forwardMockState,
+  overrideChannel?.removeEventListener(
+    "wamp-inspector:override-state",
+    forwardOverrideState,
   );
-  mockChannel?.removeEventListener(
+  overrideChannel?.removeEventListener(
     "wamp-inspector:reload-consumed",
     forwardReloadConsumed,
   );
-  mockChannel?.removeEventListener(
+  overrideChannel?.removeEventListener(
     "wamp-inspector:reload-detached",
     forwardReloadDetached,
   );
-  mockChannel = null;
+  overrideChannel = null;
 }
 
 function handleForwardingError(error) {
@@ -206,7 +210,7 @@ async function forwardRuntimeMessage(message) {
 
 window.addEventListener("message", forwardInspectorMessage);
 
-function armMockResponse(message) {
+function armResponseOverride(message) {
   const {
     socketId,
     callMessageId,
@@ -215,7 +219,7 @@ function armMockResponse(message) {
     reloadToken,
     persistent,
   } = message;
-  const channel = mockChannel;
+  const channel = overrideChannel;
   if (
     !channel ||
     ![socketId, callMessageId, resultMessageId].every(Number.isSafeInteger) ||
@@ -224,7 +228,7 @@ function armMockResponse(message) {
     resultMessageId <= callMessageId ||
     (resultBody !== undefined &&
       (typeof resultBody !== "string" ||
-        resultBody.length > MAX_MOCK_BODY_CHARACTERS)) ||
+        resultBody.length > MAX_OVERRIDE_BODY_CHARACTERS)) ||
     (reloadToken !== undefined && !isReloadToken(reloadToken)) ||
     (persistent !== undefined &&
       (persistent !== true || !isReloadToken(reloadToken)))
@@ -268,27 +272,29 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "capture-availability") {
     sendResponse({ available: true });
   }
-  if (message?.type === "arm-mock-response" && !sender.tab) {
-    sendResponse(armMockResponse(message));
+  if (message?.type === "arm-response-override" && !sender.tab) {
+    sendResponse(armResponseOverride(message));
   }
-  if (message?.type === "sync-persistent-mock" && !sender.tab) {
+  if (message?.type === "sync-persistent-override" && !sender.tab) {
     const { rule } = message;
     const ok = Boolean(
-      mockChannel &&
+      overrideChannel &&
       isReloadRule(rule) &&
       rule.persistent &&
-      deliverReloadMock(mockChannel, rule),
+      deliverReloadOverride(overrideChannel, rule),
     );
     sendResponse({ ok });
   }
   if (
-    message?.type === "cancel-one-shot-mock" &&
+    message?.type === "cancel-one-shot-override" &&
     !sender.tab &&
     isReloadToken(message.token)
   ) {
-    mockChannel?.dispatchEvent(
-      new CustomEvent("wamp-inspector:cancel-mock", { detail: message.token }),
+    overrideChannel?.dispatchEvent(
+      new CustomEvent("wamp-inspector:cancel-override", {
+        detail: message.token,
+      }),
     );
-    sendResponse({ ok: Boolean(mockChannel) });
+    sendResponse({ ok: Boolean(overrideChannel) });
   }
 });

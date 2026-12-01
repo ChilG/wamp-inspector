@@ -1,10 +1,10 @@
-/** @typedef {import("../shared/capture-contracts.js").ReloadMockRule} ReloadRule */
-/** @typedef {{tabId: number, pageUrl: string, frameUrl: string, frameId: number, documentId: string, pageDocumentId?: string}} MockDocument */
-/** @typedef {Pick<chrome.webNavigation.WebNavigationFramedCallbackDetails, "tabId" | "frameId" | "documentId" | "url">} MockRouteChange */
-/** @typedef {{scope: MockDocument, order: number, consumed: boolean}} Attempt */
-/** @typedef {{rule: ReloadRule, owner: MockDocument, navigation: number}} PendingMock */
-/** @typedef {{pageUrl: string, navigation: number, lastAccepted: number, entries: PendingMock[], attempts: Map<string, Attempt>}} TabMocks */
-/** @typedef {{version: 2, pageUrl: string, navigation: number, entries: PendingMock[]}} ReloadMockSnapshot */
+/** @typedef {import("../shared/capture-contracts.js").ReloadOverrideRule} ReloadRule */
+/** @typedef {{tabId: number, pageUrl: string, frameUrl: string, frameId: number, documentId: string, pageDocumentId?: string}} OverrideDocument */
+/** @typedef {Pick<chrome.webNavigation.WebNavigationFramedCallbackDetails, "tabId" | "frameId" | "documentId" | "url">} OverrideRouteChange */
+/** @typedef {{scope: OverrideDocument, order: number, consumed: boolean}} Attempt */
+/** @typedef {{rule: ReloadRule, owner: OverrideDocument, navigation: number}} PendingOverride */
+/** @typedef {{pageUrl: string, navigation: number, lastAccepted: number, entries: PendingOverride[], attempts: Map<string, Attempt>}} TabOverrides */
+/** @typedef {{version: 2, pageUrl: string, navigation: number, entries: PendingOverride[]}} ReloadOverrideSnapshot */
 /** @typedef {import("../shared/capture-contracts.js").SocketSummary} SocketSummary */
 
 const MAX_BODY_CHARACTERS = 1_048_576;
@@ -42,8 +42,8 @@ function frameAddressWithoutQuery(address) {
   return url.href;
 }
 
-/** @param {chrome.runtime.MessageSender} sender @param {string} extensionId @returns {MockDocument | null} */
-export function readMockDocument(sender, extensionId) {
+/** @param {chrome.runtime.MessageSender} sender @param {string} extensionId @returns {OverrideDocument | null} */
+export function readOverrideDocument(sender, extensionId) {
   const tabId = sender.tab?.id;
   const { frameId, documentId } = sender;
   const pageUrl = pageAddress(sender.tab?.url);
@@ -62,8 +62,8 @@ export function readMockDocument(sender, extensionId) {
   return { tabId, frameId, documentId, pageUrl, frameUrl };
 }
 
-/** @param {MockDocument} scope @returns {Promise<MockDocument | null>} */
-export async function refreshMockDocument(scope) {
+/** @param {OverrideDocument} scope @returns {Promise<OverrideDocument | null>} */
+export async function refreshOverrideDocument(scope) {
   const { tabId, frameId, documentId } = scope;
   try {
     // The socket's sender URL can predate a same-document history update.
@@ -98,7 +98,7 @@ export async function refreshMockDocument(scope) {
   }
 }
 
-/** @param {MockDocument} first @param {MockDocument} second */
+/** @param {OverrideDocument} first @param {OverrideDocument} second */
 function sameDocument(first, second) {
   return (
     first.frameId === second.frameId && first.documentId === second.documentId
@@ -151,7 +151,7 @@ function copyRule({
   };
 }
 
-/** @param {unknown} raw @param {number} tabId @returns {MockDocument | null} */
+/** @param {unknown} raw @param {number} tabId @returns {OverrideDocument | null} */
 function readSnapshotOwner(raw, tabId) {
   if (!isRecord(raw)) return null;
   const { pageUrl, frameUrl, frameId, documentId, pageDocumentId } = raw;
@@ -219,7 +219,7 @@ function readSnapshotEntry(value, tabId, navigation) {
 }
 
 /** @param {ReloadRule} rule @param {ReloadRule | undefined} candidate */
-function sameMockTarget(rule, candidate) {
+function sameOverrideTarget(rule, candidate) {
   if (!rule.persistent) return !candidate?.persistent;
   return Boolean(candidate?.persistent && sameCallTarget(rule, candidate));
 }
@@ -229,7 +229,7 @@ function sameCallTarget(first, second) {
   return first.procedure === second.procedure && first.topic === second.topic;
 }
 
-/** @param {MockDocument} owner @param {MockDocument} scope */
+/** @param {OverrideDocument} owner @param {OverrideDocument} scope */
 function isReplacementDocument(owner, scope) {
   if (
     owner.pageUrl !== scope.pageUrl ||
@@ -246,12 +246,12 @@ function isReplacementDocument(owner, scope) {
 }
 
 /**
- * @param {PendingMock | null} pending
+ * @param {PendingOverride | null} pending
  * @param {{documentId: string, token: string} | undefined} ready
  * @param {Iterable<Pick<SocketSummary, "documentId" | "frameId" | "state" | "protocol">>} sockets
- * @returns {import("../shared/capture-contracts.js").PendingMockStatus | null}
+ * @returns {import("../shared/capture-contracts.js").PendingOverrideStatus | null}
  */
-export function describeMockStatus(pending, ready, sockets) {
+export function describeOverrideStatus(pending, ready, sockets) {
   if (!pending) return null;
   const { rule, owner } = pending;
   const { endpoint, procedure, topic, persistent } = rule;
@@ -278,11 +278,11 @@ export function describeMockStatus(pending, ready, sockets) {
   };
 }
 
-export class MockReadiness {
+export class OverrideReadiness {
   /** @type {Map<number, Map<string, {documentId: string, token: string, ready: boolean, revision?: number}>>} */
   #markers = new Map();
 
-  /** @param {PendingMock | null} pending @param {MockDocument} scope @param {string} token @param {boolean} ready @param {number} [revision] */
+  /** @param {PendingOverride | null} pending @param {OverrideDocument} scope @param {string} token @param {boolean} ready @param {number} [revision] */
   record(pending, scope, token, ready, revision) {
     if (
       pending?.rule.token !== token ||
@@ -307,12 +307,12 @@ export class MockReadiness {
     return true;
   }
 
-  /** @param {number} tabId @param {PendingMock | null} pending @param {Parameters<typeof describeMockStatus>[2]} sockets */
+  /** @param {number} tabId @param {PendingOverride | null} pending @param {Parameters<typeof describeOverrideStatus>[2]} sockets */
   describe(tabId, pending, sockets) {
     const marker = pending
       ? this.#markers.get(tabId)?.get(pending.rule.token)
       : undefined;
-    return describeMockStatus(
+    return describeOverrideStatus(
       pending,
       marker?.ready && marker.revision === pending?.rule.persistent?.revision
         ? marker
@@ -334,12 +334,12 @@ export class MockReadiness {
   }
 }
 
-export class ReloadMocks {
-  /** @type {Map<number, TabMocks>} */
+export class ReloadOverrides {
+  /** @type {Map<number, TabOverrides>} */
   #tabs = new Map();
   #order = 0;
 
-  /** @param {MockDocument} scope */
+  /** @param {OverrideDocument} scope */
   begin(scope) {
     const { tabId, pageUrl } = scope;
     let tab = this.#tabs.get(tabId);
@@ -375,7 +375,7 @@ export class ReloadMocks {
         const replaced = new Set(
           tab.entries.filter(
             (entry) =>
-              sameMockTarget(entry.rule, rule) ||
+              sameOverrideTarget(entry.rule, rule) ||
               (rule?.persistent &&
                 !entry.rule.persistent &&
                 sameCallTarget(entry.rule, rule)),
@@ -391,12 +391,12 @@ export class ReloadMocks {
     };
   }
 
-  /** @param {MockDocument} scope */
+  /** @param {OverrideDocument} scope */
   resume(scope) {
     return this.lookup(scope).rules[0] ?? null;
   }
 
-  /** @param {MockDocument} scope @returns {{rules: ReloadRule[], retry: boolean}} */
+  /** @param {OverrideDocument} scope @returns {{rules: ReloadRule[], retry: boolean}} */
   lookup(scope) {
     const tab = this.#tabs.get(scope.tabId);
     if (
@@ -439,7 +439,7 @@ export class ReloadMocks {
     return { rules: Array.from(claimed, ({ rule }) => rule), retry: false };
   }
 
-  /** @param {number} tabId @param {string} [token] @returns {PendingMock | null} */
+  /** @param {number} tabId @param {string} [token] @returns {PendingOverride | null} */
   inspect(tabId, token) {
     const entries = this.list(tabId);
     return (
@@ -482,7 +482,7 @@ export class ReloadMocks {
     return entry;
   }
 
-  /** @param {MockDocument} scope @param {string} token */
+  /** @param {OverrideDocument} scope @param {string} token */
   consume(scope, token) {
     const tab = this.#tabs.get(scope.tabId);
     if (!tab) return false;
@@ -504,7 +504,7 @@ export class ReloadMocks {
     return true;
   }
 
-  /** @param {MockRouteChange} change */
+  /** @param {OverrideRouteChange} change */
   updateRoute({ tabId, frameId, documentId, url }) {
     const tab = this.#tabs.get(tabId);
     const address = pageAddress(url);
@@ -560,7 +560,7 @@ export class ReloadMocks {
     this.#tabs.delete(tabId);
   }
 
-  /** @param {number} tabId @returns {ReloadMockSnapshot | null} */
+  /** @param {number} tabId @returns {ReloadOverrideSnapshot | null} */
   snapshot(tabId) {
     const tab = this.#tabs.get(tabId);
     return tab?.entries.length
@@ -584,7 +584,7 @@ export class ReloadMocks {
           ? value.entries
           : null;
     if (!Array.isArray(rawEntries) || !rawEntries.length) return false;
-    /** @type {PendingMock[]} */
+    /** @type {PendingOverride[]} */
     const entries = [];
     for (const raw of rawEntries) {
       const entry = readSnapshotEntry(raw, tabId, navigation);
@@ -592,7 +592,8 @@ export class ReloadMocks {
         !entry ||
         entries.some(
           ({ rule }) =>
-            rule.token === entry.rule.token || sameMockTarget(rule, entry.rule),
+            rule.token === entry.rule.token ||
+            sameOverrideTarget(rule, entry.rule),
         )
       )
         return false;

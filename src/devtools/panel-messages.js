@@ -120,7 +120,7 @@ function describeFrame(message, subscriptions, key) {
   return {
     key,
     messageId: message.messageId,
-    mocked: message.mocked === true,
+    overridden: message.overridden === true,
     type,
     code,
     id,
@@ -144,7 +144,7 @@ function pairResponse(request, reply) {
     replySummary: reply.summary,
     responseType: reply.type,
     responseMessageId: reply.messageId,
-    responseMocked: reply.mocked,
+    responseOverridden: reply.overridden,
     responseTime: reply.time,
     responseState: reply.responseState,
     latency: Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : null,

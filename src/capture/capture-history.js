@@ -3,10 +3,10 @@ import { readWampFrame } from "../shared/wamp-frame.js";
 /** @typedef {import("../shared/capture-contracts.js").CapturedFrame} CapturedFrame */
 
 const MAX_FRAMES_PER_TYPE = 1000;
-const MAX_SAVED_MOCKS = 64;
-const MAX_SAVED_MOCK_CHARACTERS = 4 * 1_048_576;
+const MAX_SAVED_OVERRIDES = 64;
+const MAX_SAVED_OVERRIDE_CHARACTERS = 4 * 1_048_576;
 /** @type {WeakMap<FrameHistory, Map<string, Set<symbol>>>} */
-const pendingMockSaves = new WeakMap();
+const pendingOverrideSaves = new WeakMap();
 
 export class FrameHistory {
   /** @type {Map<number, CapturedFrame>} */
@@ -43,9 +43,9 @@ export class FrameHistory {
 }
 
 /** @param {FrameHistory} history @param {string} sourceKey */
-export function beginMockSave(history, sourceKey) {
-  const pending = pendingMockSaves.get(history) ?? new Map();
-  pendingMockSaves.set(history, pending);
+export function beginOverrideSave(history, sourceKey) {
+  const pending = pendingOverrideSaves.get(history) ?? new Map();
+  pendingOverrideSaves.set(history, pending);
   const attempts = pending.get(sourceKey) ?? new Set();
   pending.set(sourceKey, attempts);
   const attempt = Symbol();
@@ -64,26 +64,26 @@ export function beginMockSave(history, sourceKey) {
       attempts.delete(attempt);
     }
     if (!attempts.size) pending.delete(sourceKey);
-    if (!pending.size) pendingMockSaves.delete(history);
+    if (!pending.size) pendingOverrideSaves.delete(history);
     return accepted;
   };
 }
 
-/** @template {{savedMocks: Map<string, string | null>}} SocketRecord @param {SocketRecord} socket @param {string} sourceKey @param {string | null} resultBody */
-export function withSavedMock(socket, sourceKey, resultBody) {
-  const savedMocks = new Map(socket.savedMocks);
-  savedMocks.delete(sourceKey);
-  savedMocks.set(sourceKey, resultBody);
+/** @template {{savedOverrides: Map<string, string | null>}} SocketRecord @param {SocketRecord} socket @param {string} sourceKey @param {string | null} resultBody */
+export function withSavedOverride(socket, sourceKey, resultBody) {
+  const savedOverrides = new Map(socket.savedOverrides);
+  savedOverrides.delete(sourceKey);
+  savedOverrides.set(sourceKey, resultBody);
   let characters = 0;
-  for (const body of savedMocks.values()) characters += body?.length ?? 0;
-  for (const [oldest, body] of savedMocks) {
+  for (const body of savedOverrides.values()) characters += body?.length ?? 0;
+  for (const [oldest, body] of savedOverrides) {
     if (
-      savedMocks.size <= MAX_SAVED_MOCKS &&
-      characters <= MAX_SAVED_MOCK_CHARACTERS
+      savedOverrides.size <= MAX_SAVED_OVERRIDES &&
+      characters <= MAX_SAVED_OVERRIDE_CHARACTERS
     )
       break;
     characters -= body?.length ?? 0;
-    savedMocks.delete(oldest);
+    savedOverrides.delete(oldest);
   }
-  return { ...socket, savedMocks };
+  return { ...socket, savedOverrides };
 }

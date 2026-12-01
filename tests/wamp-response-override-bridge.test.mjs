@@ -3,14 +3,14 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
-import { StoredReloadMocks } from "../src/capture/reload-mock-storage.js";
+import { StoredReloadOverrides } from "../src/capture/reload-override-storage.js";
 
 const runtimeId = "inspector-test";
 const extensionUrl = `chrome-extension://${runtimeId}/`;
 const panel = { id: runtimeId, url: `${extensionUrl}src/devtools/panel.html` };
 const frame = { tab: { id: 7 }, frameId: 3, documentId: "embed-document" };
 const arm = {
-  type: "arm-mock-response",
+  type: "arm-response-override",
   tabId: frame.tab.id,
   frameId: frame.frameId,
   documentId: frame.documentId,
@@ -24,7 +24,7 @@ const instruction = {
   callMessageId: arm.callMessageId,
   resultMessageId: arm.resultMessageId,
 };
-const getSaved = { ...arm, type: "get-mock-response" };
+const getSaved = { ...arm, type: "get-saved-response-override" };
 const resultBody = JSON.stringify([["edited"], { score: 25 }]);
 const oversizedBody = "[]".padEnd(1_048_577);
 
@@ -54,7 +54,7 @@ async function openWorker({ state = "OPEN", result = {}, session } = {}) {
       onCommitted: { addListener: (listener) => (navigate = listener) },
     },
   };
-  await import(`../src/capture/background.js?mock-bridge=${++workerId}`);
+  await import(`../src/capture/background.js?override-bridge=${++workerId}`);
 
   function send(message, sender = panel) {
     let response;
@@ -107,7 +107,7 @@ async function openWorker({ state = "OPEN", result = {}, session } = {}) {
   return { routed, send, navigate };
 }
 
-const mockDocument = {
+const overrideDocument = {
   tabId: arm.tabId,
   documentId: arm.documentId,
   frameId: arm.frameId,
@@ -115,7 +115,7 @@ const mockDocument = {
   frameUrl: "https://fixture.invalid/embed",
 };
 
-async function openWorkerWithPersistentMock(t) {
+async function openWorkerWithPersistentOverride(t) {
   t.after(() => delete globalThis.chrome);
   const items = new Map();
   const session = {
@@ -130,8 +130,8 @@ async function openWorkerWithPersistentMock(t) {
       items.delete(key);
     },
   };
-  const stored = new StoredReloadMocks(session);
-  const attempt = await stored.begin(mockDocument);
+  const stored = new StoredReloadOverrides(session);
+  const attempt = await stored.begin(overrideDocument);
   const rule = {
     token: attempt.token,
     endpoint: "wss://fixture.invalid/wamp",
@@ -147,15 +147,15 @@ async function openWorkerWithPersistentMock(t) {
     ...worker,
     rule,
     readStatus: () =>
-      worker.send({ type: "get-mock-status", tabId: arm.tabId }),
+      worker.send({ type: "get-response-override-status", tabId: arm.tabId }),
     readStored: () =>
-      new StoredReloadMocks(session).inspect(arm.tabId, rule.token),
+      new StoredReloadOverrides(session).inspect(arm.tabId, rule.token),
   };
 }
 
-test("switches a persistent mock on and off in storage and in the source document", async (t) => {
+test("switches a persistent override on and off in storage and in the source document", async (t) => {
   const { routed, send, rule, readStatus, readStored } =
-    await openWorkerWithPersistentMock(t);
+    await openWorkerWithPersistentOverride(t);
   const changes = [
     { enabled: false, revision: 1, state: "disabled" },
     { enabled: true, revision: 2, state: "waiting-call" },
@@ -164,31 +164,31 @@ test("switches a persistent mock on and off in storage and in the source documen
   for (const { enabled, revision, state } of changes) {
     assert.deepEqual(
       await send({
-        type: "set-mock-enabled",
+        type: "set-response-override-enabled",
         tabId: arm.tabId,
         token: rule.token,
         enabled,
       }),
       { ok: true },
     );
-    const { mocks } = await readStatus();
-    assert.equal(mocks[0]?.token, rule.token);
-    assert.equal(mocks[0]?.state, state);
+    const { overrides } = await readStatus();
+    assert.equal(overrides[0]?.token, rule.token);
+    assert.equal(overrides[0]?.state, state);
     const saved = { ...rule, persistent: { enabled, revision } };
     assert.deepEqual((await readStored())?.rule, saved);
     assert.deepEqual(routed.at(-1), [
       arm.tabId,
-      { type: "sync-persistent-mock", rule: saved },
+      { type: "sync-persistent-override", rule: saved },
       { documentId: arm.documentId },
     ]);
   }
 });
 
-test("deletes a persistent mock and rejects a late readiness report", async (t) => {
+test("deletes a persistent override and rejects a late readiness report", async (t) => {
   const { routed, send, rule, readStatus, readStored } =
-    await openWorkerWithPersistentMock(t);
+    await openWorkerWithPersistentOverride(t);
   const readiness = {
-    type: "mock-reload-readiness",
+    type: "override-reload-readiness",
     token: rule.token,
     ready: true,
     revision: rule.persistent.revision,
@@ -196,23 +196,27 @@ test("deletes a persistent mock and rejects a late readiness report", async (t) 
   const sender = {
     ...frame,
     id: runtimeId,
-    url: mockDocument.frameUrl,
-    tab: { ...frame.tab, url: mockDocument.pageUrl },
+    url: overrideDocument.frameUrl,
+    tab: { ...frame.tab, url: overrideDocument.pageUrl },
   };
   assert.deepEqual(await send(readiness, sender), { ok: true });
-  assert.equal((await readStatus()).mocks[0]?.state, "waiting-call");
+  assert.equal((await readStatus()).overrides[0]?.state, "waiting-call");
 
   assert.deepEqual(
-    await send({ type: "delete-mock", tabId: arm.tabId, token: rule.token }),
+    await send({
+      type: "delete-response-override",
+      tabId: arm.tabId,
+      token: rule.token,
+    }),
     { ok: true },
   );
-  assert.deepEqual(await readStatus(), { mocks: [] });
+  assert.deepEqual(await readStatus(), { overrides: [] });
   assert.equal(await readStored(), null);
   assert.deepEqual(routed, [
     [
       arm.tabId,
       {
-        type: "sync-persistent-mock",
+        type: "sync-persistent-override",
         rule: { ...rule, persistent: { enabled: false, revision: 1 } },
       },
       { documentId: arm.documentId },
@@ -221,19 +225,26 @@ test("deletes a persistent mock and rejects a late readiness report", async (t) 
   assert.deepEqual(await send(readiness, sender), { ok: false });
 });
 
-test("rejects persistent mock edits for an unknown token without changing the saved rule", async (t) => {
+test("rejects persistent override edits for an unknown token without changing the saved rule", async (t) => {
   const { routed, send, rule, readStatus, readStored } =
-    await openWorkerWithPersistentMock(t);
+    await openWorkerWithPersistentOverride(t);
   const target = { tabId: arm.tabId, token: crypto.randomUUID() };
   const before = await readStatus();
 
   assert.deepEqual(
-    await send({ ...target, type: "set-mock-enabled", enabled: false }),
+    await send({
+      ...target,
+      type: "set-response-override-enabled",
+      enabled: false,
+    }),
     { ok: false },
   );
-  assert.deepEqual(await send({ ...target, type: "delete-mock" }), {
-    ok: false,
-  });
+  assert.deepEqual(
+    await send({ ...target, type: "delete-response-override" }),
+    {
+      ok: false,
+    },
+  );
   assert.deepEqual(await readStatus(), before);
   assert.deepEqual((await readStored())?.rule, rule);
   assert.deepEqual(routed, []);
@@ -275,13 +286,13 @@ test("only the panel can arm a retained CALL and RESULT in the selected document
   assert.deepEqual(await send(arm), { ok: false });
 });
 
-test("the worker rejects closed connections, unrelated, progressive, and mocked replies", async (t) => {
+test("the worker rejects closed connections, unrelated, progressive, and overridden replies", async (t) => {
   t.after(() => delete globalThis.chrome);
   for (const options of [
     { state: "CLOSED" },
     { result: { parsed: [50, 35, {}, []] } },
     { result: { parsed: [50, 34, { progress: true }, []] } },
-    { result: { mocked: true } },
+    { result: { overridden: true } },
   ]) {
     const { routed, send } = await openWorker(options);
     assert.deepEqual(await send(arm), { ok: false });
@@ -289,7 +300,7 @@ test("the worker rejects closed connections, unrelated, progressive, and mocked 
   }
 });
 
-test("retains only accepted mock configurations and only exposes them to the panel", async (t) => {
+test("retains only accepted override configurations and only exposes them to the panel", async (t) => {
   t.after(() => delete globalThis.chrome);
   const { send } = await openWorker();
   assert.deepEqual(send(getSaved), { saved: null });
@@ -325,7 +336,7 @@ test("retains only accepted mock configurations and only exposes them to the pan
   assert.equal(JSON.stringify(socket).includes("edited"), false);
 });
 
-test("pending mock acknowledgements preserve newer captures and do not outlive capture resets", async (t) => {
+test("pending override acknowledgements preserve newer captures and do not outlive capture resets", async (t) => {
   t.after(() => delete globalThis.chrome);
   const { send, navigate } = await openWorker();
   const pending = [];
@@ -424,14 +435,14 @@ test("saved configurations stay bounded by count and body size within a socket",
 test("the worker publishes armed source changes and clears them on navigation", async (t) => {
   t.after(() => delete globalThis.chrome);
   const { send, navigate } = await openWorker();
-  const reportSource = (mockSourceMessageId, sender = frame) =>
+  const reportSource = (overrideSourceMessageId, sender = frame) =>
     send(
       {
         type: "ws-event",
         payload: {
           id: arm.socketId,
-          eventType: "mock-state",
-          mockSourceMessageId,
+          eventType: "override-state",
+          overrideSourceMessageId,
         },
       },
       sender,
@@ -446,18 +457,18 @@ test("the worker publishes armed source changes and clears them on navigation", 
     }).socket;
 
   assert.deepEqual(reportSource(arm.callMessageId), { ok: true });
-  assert.equal(detail().mockSourceMessageId, arm.callMessageId);
+  assert.equal(detail().overrideSourceMessageId, arm.callMessageId);
   assert.equal(detail().eventType, "open");
   const { sockets } = send({ type: "get-sockets", tabId: arm.tabId });
-  assert.equal(sockets[0].mockSourceMessageId, arm.callMessageId);
+  assert.equal(sockets[0].overrideSourceMessageId, arm.callMessageId);
   assert.deepEqual(reportSource(-1), { ok: false });
   assert.deepEqual(reportSource(999, { ...frame, documentId: "other" }), {
     ok: false,
   });
-  assert.equal(detail().mockSourceMessageId, arm.callMessageId);
+  assert.equal(detail().overrideSourceMessageId, arm.callMessageId);
 
   assert.deepEqual(reportSource(null), { ok: true });
-  assert.equal(detail().mockSourceMessageId, null);
+  assert.equal(detail().overrideSourceMessageId, null);
   reportSource(arm.callMessageId);
   navigate({
     tabId: arm.tabId,
@@ -465,14 +476,14 @@ test("the worker publishes armed source changes and clears them on navigation", 
     documentId: "new-document",
   });
   assert.equal(detail().state, "CLOSED");
-  assert.equal(detail().mockSourceMessageId, null);
+  assert.equal(detail().overrideSourceMessageId, null);
   assert.deepEqual(reportSource(arm.callMessageId), { ok: false });
 });
 
 test("the content script sends capture IDs and optional edited body on its detached channel", () => {
   const window = new EventTarget();
   const document = new EventTarget();
-  const mockChannel = new EventTarget();
+  const overrideChannel = new EventTarget();
   const commands = [];
   let receive;
   const filename = fileURLToPath(
@@ -501,12 +512,12 @@ test("the content script sends capture IDs and optional edited body on its detac
   }
 
   assert.deepEqual(send(), { ok: false });
-  const connect = new Event("wamp-inspector:mock-channel");
-  Object.defineProperty(connect, "relatedTarget", { value: mockChannel });
+  const connect = new Event("wamp-inspector:override-channel");
+  Object.defineProperty(connect, "relatedTarget", { value: overrideChannel });
   document.dispatchEvent(connect);
   assert.deepEqual(send(), { ok: false });
 
-  mockChannel.addEventListener("wamp-inspector:arm", (event) => {
+  overrideChannel.addEventListener("wamp-inspector:arm", (event) => {
     commands.push(JSON.parse(event.detail));
     event.preventDefault();
   });

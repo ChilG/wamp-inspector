@@ -144,19 +144,24 @@
                 </details>
               </div>
             </div>
-            <div id="pending-mock-bar" hidden>
-              <p id="pending-mock-status" role="status">
-                <span id="pending-mock-state"></span>
-                <code id="pending-mock-target" class="clip"></code>
+            <div id="pending-override-bar" hidden>
+              <p id="pending-override-status" role="status">
+                <span id="pending-override-state"></span>
+                <code id="pending-override-target" class="clip"></code>
               </p>
             </div>
-            <details id="persistent-mocks" hidden>
-              <summary id="persistent-mocks-summary">
-                <span id="persistent-mocks-count">Mocks (0)</span>
-                <span id="persistent-mocks-active" class="muted"></span>
+            <details id="persistent-overrides" hidden>
+              <summary id="persistent-overrides-summary">
+                <span id="persistent-overrides-count"
+                  >Response Overrides (0)</span
+                >
+                <span id="persistent-overrides-active" class="muted"></span>
                 <span class="chevron" aria-hidden="true">›</span>
               </summary>
-              <ul id="persistent-mock-list" aria-label="Saved mocks"></ul>
+              <ul
+                id="persistent-override-list"
+                aria-label="Saved response overrides"
+              ></ul>
             </details>
           </div>
           <div class="stream">
@@ -218,14 +223,14 @@
             <header class="inspector-head">
               <h2 id="inspector-title" class="inspector-title">JSON preview</h2>
               <button
-                id="mock-response-open"
+                id="response-override-open"
                 class="control"
                 type="button"
-                aria-controls="mock-response-form"
-                title="Edit mock arguments for the next CALL with the same procedure and topic"
+                aria-controls="response-override-form"
+                title="Configure an override for CALLs with the same procedure and topic"
                 hidden
               >
-                Use as mock
+                Override response
               </button>
               <button
                 id="toggle-payload-search"
@@ -315,7 +320,7 @@
                   ↓
                 </button>
               </div>
-              <p id="mock-response-status" role="status"></p>
+              <p id="response-override-status" role="status"></p>
               <div
                 id="payload-contents"
                 class="payloads"
@@ -324,43 +329,46 @@
                 tabindex="0"
               ></div>
               <form
-                id="mock-response-form"
-                class="mock-response-editor"
-                aria-label="Edit mock response"
+                id="response-override-form"
+                class="response-override-editor"
+                aria-label="Edit response override"
                 hidden
               >
-                <label id="mock-response-label" for="mock-response-body">
-                  Mock RESULT <code>[args, kwargs]</code>
+                <label
+                  id="response-override-label"
+                  for="response-override-body"
+                >
+                  Override payload <code>[args, kwargs]</code>
                 </label>
                 <textarea
-                  id="mock-response-body"
-                  aria-describedby="mock-response-error"
+                  id="response-override-body"
+                  aria-describedby="response-override-error"
                   spellcheck="false"
                   autocapitalize="off"
                   wrap="off"
                 ></textarea>
-                <p id="mock-response-error" role="alert"></p>
-                <div class="mock-response-actions">
+                <p id="response-override-error" role="alert"></p>
+                <div class="response-override-actions">
                   <button
-                    id="mock-response-cancel"
+                    id="response-override-cancel"
                     class="control"
                     type="button"
                   >
                     Cancel
                   </button>
                   <button
-                    id="mock-response-apply"
+                    id="response-override-apply"
                     class="control"
                     type="submit"
                   >
                     Apply once
                   </button>
                   <button
-                    id="mock-response-enable"
+                    id="response-override-enable"
                     class="control"
                     type="submit"
                   >
-                    Enable mock
+                    Enable override
                   </button>
                 </div>
               </form>
@@ -457,23 +465,26 @@
       <ul id="payload-column-list"></ul>
     </section>
 
-    <template id="persistent-mock-template">
+    <template id="persistent-override-template">
       <li>
-        <p class="persistent-mock-status" role="status">
-          <span class="persistent-mock-state"></span>
-          <code class="persistent-mock-target clip"></code>
+        <p class="persistent-override-status" role="status">
+          <span class="persistent-override-state"></span>
+          <code class="persistent-override-target clip"></code>
         </p>
-        <div class="persistent-mock-actions">
-          <button class="persistent-mock-toggle control" type="button"></button>
+        <div class="persistent-override-actions">
           <button
-            class="persistent-mock-delete control"
+            class="persistent-override-toggle control"
             type="button"
-            aria-label="Delete mock"
+          ></button>
+          <button
+            class="persistent-override-delete control"
+            type="button"
+            aria-label="Delete override"
           >
             Delete
           </button>
         </div>
-        <p class="persistent-mock-error" role="alert" hidden></p>
+        <p class="persistent-override-error" role="alert" hidden></p>
       </li>
     </template>
 
@@ -501,7 +512,7 @@
           <span class="direction"></span>
           <span class="message-kind">
             <code class="message-type clip"></code>
-            <span class="mock-badge" hidden></span>
+            <span class="override-badge" hidden></span>
           </span>
           <code class="request-id muted clip"></code>
           <span class="message-context">
