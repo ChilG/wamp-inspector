@@ -19,7 +19,7 @@ type CdpReply<T> = {
   error?: { message: string };
 };
 
-async function attach(root: CDPSession, targetId: string) {
+export async function attach(root: CDPSession, targetId: string) {
   const { sessionId } = await root.send("Target.attachToTarget", {
     targetId,
     flatten: false,
@@ -202,8 +202,8 @@ export async function openToolbarPopup({
   id,
   targetId,
   page,
-}: ExtensionFixture) {
-  await page.bringToFront();
+}: Pick<ExtensionFixture, "root" | "id" | "targetId"> & { page?: Page }) {
+  await page?.bringToFront();
   await root.send("Extensions.triggerAction", { id, targetId });
   const popupUrl = `chrome-extension://${id}/src/popup/popup.html`;
   const popup = await waitForTarget(root, (target) => target.url === popupUrl);

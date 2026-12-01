@@ -1,5 +1,8 @@
+/// <reference types="chrome" />
+
 import { expect, test, type FrameLocator } from "@playwright/test";
 import {
+  attach,
   openToolbarPopup,
   withWampExtension,
   type ExtensionFixture,
@@ -232,5 +235,97 @@ test("opens the exact WAMP connection from the toolbar and follows its source ta
     ).toBeDisabled();
     await expect(messages.getByRole("listitem")).toHaveCount(0);
     expect(errors).toEqual([]);
+  });
+});
+
+test("opens the selected connection in the same Incognito window", async () => {
+  await withWampExtension(async ({ fixture, id, page, root }) => {
+    const context = page.context();
+    const settings = await context.newPage();
+    await settings.goto("chrome://extensions/?id=" + id);
+    await settings.locator("#devMode").click();
+    const incognitoAccess = settings
+      .locator("#allow-incognito")
+      .getByRole("switch");
+    await incognitoAccess.click();
+    await expect(incognitoAccess).toBeChecked();
+
+    const panelUrl = "chrome-extension://" + id + "/src/devtools/panel.html";
+    const controller = await context.newPage();
+    await expect(async () => {
+      await controller.goto(panelUrl);
+      await expect(controller).toHaveURL(panelUrl);
+    }).toPass({ timeout: 5_000 });
+    const url = new URL("/?incognito", fixture.origin).href;
+    await controller.evaluate(async (url) => {
+      await chrome.windows.create({ url, incognito: true, focused: true });
+    }, url);
+    await expect.poll(() => fixture.replies.length).toBe(2);
+
+    let targetId: string | undefined;
+    await expect
+      .poll(async () => {
+        const { targetInfos } = await root.send("Target.getTargets", {
+          filter: [{ type: "tab" }],
+        });
+        targetId = targetInfos.find((target) => target.url === url)?.targetId;
+        return targetId;
+      })
+      .toBeDefined();
+    const popup = await openToolbarPopup({ root, id, targetId: targetId! });
+    await expect
+      .poll(() =>
+        popup.evaluate("document.querySelector('#tab-url')?.textContent"),
+      )
+      .toBe(url);
+    await expect
+      .poll(() =>
+        popup.evaluate(`(() => {
+          const state = document.querySelector('#capture-status')?.dataset.state;
+          if (state === 'empty') document.querySelector('#check-tab').click();
+          return state;
+        })()`),
+      )
+      .toBe("connected");
+    const source = await popup.evaluate<{ id: number; windowId: number }>(
+      `chrome.tabs.query({ active: true, currentWindow: true })
+        .then(([{ id, windowId }]) => ({ id, windowId }))`,
+    );
+    if (!source) throw new Error("Could not identify the Incognito source tab");
+    await popup.evaluate(
+      "setTimeout(() => document.querySelector('#connection-list button').click(), 0)",
+    );
+
+    const panelPrefix = panelUrl + "?tabId=" + source.id + "&";
+    let panelTargetId: string | undefined;
+    await expect
+      .poll(async () => {
+        const { targetInfos } = await root.send("Target.getTargets");
+        panelTargetId = targetInfos.find((target) =>
+          target.url.startsWith(panelPrefix),
+        )?.targetId;
+        if (panelTargetId) return "opened";
+        return popup
+          .evaluate("document.querySelector('#open-error').textContent")
+          .catch(() => "");
+      })
+      .toBe("opened");
+
+    const panel = await attach(root, panelTargetId!);
+    await expect
+      .poll(() =>
+        panel.evaluate(
+          `(async () => {
+            const tab = await globalThis.chrome?.tabs?.getCurrent();
+            return tab && { incognito: tab.incognito, windowId: tab.windowId };
+          })()`,
+        ),
+      )
+      .toEqual({ incognito: true, windowId: source.windowId });
+    await expect
+      .poll(() =>
+        panel.evaluate("document.querySelector('#messages')?.textContent"),
+      )
+      .toContain("WELCOME");
   });
 });
