@@ -254,6 +254,133 @@ function toggleMock(inspect: InspectPanel, topic: string) {
   );
 }
 
+test("finds, formats, and undoes edits in mock JSON with keyboard shortcuts", async () => {
+  test.setTimeout(45_000);
+  await withInspector(async ({ app, inspect, frontend }) => {
+    await sendCall(app, 1);
+    await openMockEditor(inspect);
+
+    const editor = "#mock-response-body";
+    const find = "#payload-query";
+    const query = "edited-fixture-result";
+    const read = () =>
+      inspect<string[]>(
+        `[${JSON.stringify(editor)}, ${JSON.stringify(find)}].map(selector => document.querySelector(selector).value)`,
+      );
+    const matchCount = () =>
+      inspect("document.querySelector('#payload-match-count').textContent");
+    const activeField = () => inspect("document.activeElement.id");
+    const [original] = (await read())!;
+    const edited = JSON.stringify(editedBody);
+    const formatted = JSON.stringify(editedBody, null, 2);
+    const replaceText = async (selector: string, text: string) => {
+      await inspect(`(() => {
+        const field = document.querySelector(${JSON.stringify(selector)});
+        field.focus();
+        field.select();
+      })()`);
+      await frontend.command("Input.insertText", { text });
+    };
+    const alt = 1;
+    const ctrl = 2;
+    const meta = 4;
+    const shift = 8;
+    const press = async (letter: string, modifiers: number, key?: string) => {
+      const isEnter = letter === "Enter";
+      const upper = letter.toUpperCase();
+      const params = {
+        code: isEnter ? "Enter" : `Key${upper}`,
+        key: key ?? (isEnter || !(modifiers & shift) ? letter : upper),
+        modifiers,
+        windowsVirtualKeyCode: isEnter ? 13 : upper.charCodeAt(0),
+      };
+      await frontend.command("Input.dispatchKeyEvent", {
+        type: "rawKeyDown",
+        ...params,
+      });
+      await frontend.command("Input.dispatchKeyEvent", {
+        type: "keyUp",
+        ...params,
+      });
+    };
+
+    await replaceText(editor, edited);
+    await press("f", meta);
+    await expect.poll(activeField).toBe("payload-query");
+    await findPayloadText(inspect, "-");
+    await expect.poll(matchCount).toBe("1 / 3");
+    await expect.poll(activeField).toBe("payload-query");
+    await press("Enter", 0);
+    await expect.poll(matchCount).toBe("2 / 3");
+    await expect.poll(activeField).toBe("payload-query");
+    await press("Enter", shift);
+    await expect.poll(matchCount).toBe("1 / 3");
+    await expect.poll(read).toEqual([edited, "-"]);
+    await replaceText(find, query);
+    await expect.poll(matchCount).toBe("1 / 1");
+    await inspect(`document.querySelector('${editor}').focus()`);
+    await press("f", ctrl);
+    await expect.poll(activeField).toBe("payload-query");
+    await expect.poll(read).toEqual([edited, query]);
+    await inspect(`document.querySelector('${editor}').focus()`);
+    await press("f", alt | shift, "Ï");
+    await expect.poll(read).toEqual([formatted, query]);
+    await expect.poll(matchCount).toBe("1 / 1");
+    await press("f", alt | shift, "Ï");
+    await press("z", meta);
+    await expect.poll(read).toEqual([edited, query]);
+    await press("z", meta | shift);
+    await expect.poll(read).toEqual([formatted, query]);
+    await press("z", meta);
+    await press("z", meta | alt);
+    await expect.poll(read).toEqual([edited, query]);
+    await press("z", meta);
+    await expect.poll(read).toEqual([original, query]);
+    await expect.poll(matchCount).toBe("No matches");
+    await press("z", meta | shift);
+    await expect.poll(read).toEqual([edited, query]);
+    await expect.poll(matchCount).toBe("1 / 1");
+
+    await press("z", meta);
+    await inspect("document.querySelector('#mock-response-cancel').click()");
+    await openMockEditor(inspect);
+    await press("z", meta | shift);
+    await expect.poll(read).toEqual([original, query]);
+
+    await replaceText(editor, edited);
+    await press("z", ctrl);
+    await expect.poll(read).toEqual([original, query]);
+    await press("z", ctrl | shift);
+    await expect.poll(read).toEqual([edited, query]);
+    await press("z", ctrl);
+    await replaceText(editor, "[[");
+    await press("f", alt | shift);
+    await expect.poll(read).toEqual(["[[", query]);
+    await expect
+      .poll(() =>
+        inspect("document.querySelector('#mock-response-error').textContent"),
+      )
+      .toBe("Enter valid JSON.");
+    await press("z", ctrl);
+    await expect.poll(read).toEqual([original, query]);
+    const replacement = [["new-draft"], { wire: "keyboard" }];
+    const replacementText = JSON.stringify(replacement);
+    await replaceText(editor, replacementText);
+    await press("y", ctrl);
+    await expect.poll(read).toEqual([replacementText, query]);
+    await press("z", ctrl);
+    await expect.poll(read).toEqual([original, query]);
+    await press("y", ctrl);
+    await expect.poll(read).toEqual([replacementText, query]);
+
+    await applyMock(inspect);
+    await sendCall(app, 2);
+    await expect(app.getByRole("log", { name: "Reply frame" })).toHaveText(
+      JSON.stringify([...wireResult(2).slice(0, 3), ...replacement]),
+    );
+  });
+});
+
 test("finds, saves, and reuses an edited one-shot mock in JSON preview", async () => {
   test.setTimeout(45_000);
   await withInspector(async ({ fixture, page, app, inspect, frontend }) => {

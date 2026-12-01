@@ -1,12 +1,12 @@
 import { sendCaptureRequest } from "../shared/capture-client.js";
+import { bindMockEditorHistory } from "./panel-mock-editor-history.js";
+import { formatMockJson, MAX_EDITED_BODY } from "./panel-mock-json-format.js";
 
 /** @typedef {import("../shared/capture-contracts.js").SocketSummary} SocketSummary */
 /** @typedef {import("../shared/capture-contracts.js").DecodedPayload} DecodedPayload */
 /** @typedef {{type: string, direction: string, response?: DecodedPayload, responseType?: string, responseMocked?: boolean, mockArmed?: boolean, messageId?: number, responseMessageId?: number}} MessageRow */
 /** @typedef {Extract<import("../shared/capture-contracts.js").CaptureRequest, {type: "get-mock-response"}>} MockTarget */
 /** @typedef {{resultBody: string | null}} SavedMock */
-
-const MAX_EDITED_BODY = 1_048_576;
 
 /** @param {string} source */
 function readEditedBody(source) {
@@ -93,6 +93,7 @@ export function bindMockResponse(
   let arming = false;
   let canArm = false;
   let shownArmed = false;
+  const history = bindMockEditorHistory(body);
 
   function updateOpener() {
     opener.hidden = !canArm || !form.hidden;
@@ -137,6 +138,7 @@ export function bindMockResponse(
   function setEditing(editing, restoreFocus = false) {
     if (form.hidden === !editing) return;
     form.hidden = !editing;
+    history.reset(editing);
     updateOpener();
     onEdit(editing);
     if (editing) body.focus({ preventScroll: true });
@@ -183,6 +185,27 @@ export function bindMockResponse(
     }
   });
   body.addEventListener("input", () => showError(""));
+  body.addEventListener("keydown", (event) => {
+    if (
+      form.hidden ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.code !== "KeyF" ||
+      !event.altKey ||
+      !event.shiftKey ||
+      event.metaKey ||
+      event.ctrlKey
+    )
+      return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    if (arming) return;
+    const formatted = formatMockJson(body.value);
+    if (formatted.error !== undefined)
+      showError(formatted.error, formatted.invalid);
+    else history.replace(formatted.value);
+  });
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();

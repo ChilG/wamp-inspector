@@ -162,12 +162,26 @@ export class PayloadSearch {
     this.target = null;
 
     this.toggle.addEventListener("click", () => {
-      if (this.bar.hidden) {
-        this.setOpen(true);
-        this.input.focus({ preventScroll: true });
-      } else {
-        this.close();
-      }
+      if (this.bar.hidden) this.open();
+      else this.close();
+    });
+    inspector.addEventListener("keydown", (event) => {
+      if (
+        !this.editor ||
+        (event.target !== this.editor && event.target !== this.input) ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.altKey ||
+        event.shiftKey ||
+        event.metaKey === event.ctrlKey ||
+        event.key.toLowerCase() !== "f"
+      )
+        return;
+
+      event.preventDefault();
+      // Keep DevTools from forwarding the shortcut to its own Find dialog.
+      event.stopPropagation();
+      this.open();
     });
     this.input.addEventListener("input", () => this.queueSearch());
     this.bar.addEventListener("keydown", (event) => {
@@ -178,11 +192,16 @@ export class PayloadSearch {
         this.toggle.focus({ preventScroll: true });
       } else if (event.key === "Enter" && event.target === this.input) {
         event.preventDefault();
-        this.move(event.shiftKey ? -1 : 1);
+        this.move(event.shiftKey ? -1 : 1, false);
       }
     });
     this.previous.addEventListener("click", () => this.move(-1));
     this.next.addEventListener("click", () => this.move(1));
+  }
+
+  open() {
+    this.setOpen(true);
+    this.input.focus({ preventScroll: true });
   }
 
   setOpen(open) {
@@ -263,16 +282,16 @@ export class PayloadSearch {
       this.matches.length < (this.editor ? 1 : 2);
   }
 
-  move(step) {
+  move(step, focusEditor = true) {
     if (this.timer !== null) {
       this.search(false, !this.editor);
-      if (this.editor) this.showMatch(true);
+      if (this.editor) this.showMatch(focusEditor);
       return;
     }
     if (!this.matches.length) return;
     this.index =
       (this.index + step + this.matches.length) % this.matches.length;
-    this.showMatch(true);
+    this.showMatch(focusEditor);
     this.status.textContent = `${this.index + 1} / ${this.matches.length}`;
   }
 

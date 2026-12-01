@@ -25,10 +25,21 @@ The extension runs directly from the repository with no build step. After editin
 ## Reuse a captured WAMP response
 
 1. Select a captured `CALL` with a final server `RESULT` on an open `wamp.2.json` connection.
-2. Click **Use as mock** in **JSON preview**. Edit the prefilled `RESULT` arguments in the same pane. **Find** searches the JSON while you edit.
+2. Click **Use as mock** in **JSON preview**. Edit the prefilled `RESULT` arguments in the same pane.
 3. Click **Enable mock** to use the saved response for every matching call. **Apply once** applies it to a single matching call. Matching uses the procedure and exact `kwargs.topic` across WAMP JSON connections in the source document. A call without a topic matches another call without one.
 
 The editor accepts `[]`, `[args]`, or `[args, kwargs]`. **Mock response** in JSON preview shows the saved arguments alongside the captured **Response**. Reopen **Use as mock** on the source row to edit or apply the saved values again. The extension keeps those values in the connection's capture history, including after the one-shot rule is used.
+
+With focus in the editor, use these shortcuts:
+
+| Action        | macOS          | Windows and Linux      |
+| ------------- | -------------- | ---------------------- |
+| Open **Find** | Cmd+F          | Ctrl+F                 |
+| Format JSON   | Option+Shift+F | Alt+Shift+F            |
+| Undo          | Cmd+Z          | Ctrl+Z                 |
+| Redo          | Cmd+Shift+Z    | Ctrl+Shift+Z or Ctrl+Y |
+
+In **Find**, use **Enter** for the next match and **Shift+Enter** for the previous match. Undo reverses a format operation in one step.
 
 The table shows **Mock armed** on the source row while the rule waits. When the server returns a final `RESULT` for the matching call, the extension substitutes the selected arguments in the browser and keeps the new request ID and server details. **Mocked** marks the row that used the substitute and its reply in JSON preview. Setting a mock sends no WAMP traffic. A server error or missing reply retains its usual behavior.
 
