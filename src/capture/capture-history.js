@@ -3,6 +3,8 @@ import { readWampFrame } from "../shared/wamp-frame.js";
 /** @typedef {import("../shared/capture-contracts.js").CapturedFrame} CapturedFrame */
 
 const MAX_FRAMES_PER_TYPE = 1000;
+const MAX_ORIGINAL_RESULTS = 128;
+const MAX_ORIGINAL_RESULT_CHARACTERS = 8 * 1024 * 1024;
 const MAX_SAVED_OVERRIDES = 64;
 const MAX_SAVED_OVERRIDE_CHARACTERS = 4 * 1_048_576;
 /** @type {WeakMap<FrameHistory, Map<string, Set<symbol>>>} */
@@ -14,6 +16,9 @@ export class FrameHistory {
   /** @type {Map<string, {ids: number[], writeIndex: number}>} */
   #buckets = new Map();
   #nextId = 0;
+  /** @type {Map<number, number>} */
+  #originalResults = new Map();
+  #originalCharacters = 0;
 
   /** @param {CapturedFrame} frame */
   add(frame) {
@@ -27,10 +32,38 @@ export class FrameHistory {
     const id = this.#nextId++;
     // Each type cycles through its slots while the map retains capture order across types.
     const evictedId = bucket.ids[bucket.writeIndex];
-    if (evictedId !== undefined) this.#frames.delete(evictedId);
+    if (evictedId !== undefined) {
+      this.#frames.delete(evictedId);
+      this.#forgetOriginal(evictedId);
+    }
     bucket.ids[bucket.writeIndex] = id;
     bucket.writeIndex = (bucket.writeIndex + 1) % MAX_FRAMES_PER_TYPE;
     this.#frames.set(id, frame);
+
+    const characters = frame.originalResultBody?.length;
+    if (!characters) return;
+    this.#originalResults.set(id, characters);
+    this.#originalCharacters += characters;
+
+    for (const oldest of this.#originalResults.keys()) {
+      if (
+        this.#originalResults.size <= MAX_ORIGINAL_RESULTS &&
+        this.#originalCharacters <= MAX_ORIGINAL_RESULT_CHARACTERS
+      )
+        break;
+      this.#forgetOriginal(oldest);
+      const captured = this.#frames.get(oldest);
+      if (captured) {
+        const { originalResultBody, ...delivered } = captured;
+        this.#frames.set(oldest, delivered);
+      }
+    }
+  }
+
+  /** @param {number} id */
+  #forgetOriginal(id) {
+    this.#originalCharacters -= this.#originalResults.get(id) ?? 0;
+    this.#originalResults.delete(id);
   }
 
   get size() {

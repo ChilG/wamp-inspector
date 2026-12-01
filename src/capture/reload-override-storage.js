@@ -80,6 +80,14 @@ export class StoredReloadOverrides {
     return result;
   }
 
+  /** @param {number} tabId @param {string} token @param {string} resultBody */
+  async setResultBody(tabId, token, resultBody) {
+    const { result } = await this.#transition(tabId, () =>
+      this.#overrides.setResultBody(tabId, token, resultBody),
+    );
+    return result;
+  }
+
   /** @param {number} tabId @param {string} token */
   async remove(tabId, token) {
     const { result } = await this.#transition(

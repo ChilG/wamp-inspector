@@ -184,6 +184,44 @@ test("switches a persistent override on and off in storage and in the source doc
   }
 });
 
+test("updates only a valid persistent rule body and retains the disabled state", async (t) => {
+  const { routed, send, rule, readStored } =
+    await openWorkerWithPersistentOverride(t);
+  const target = { tabId: arm.tabId, token: rule.token };
+  await send({
+    ...target,
+    type: "set-response-override-enabled",
+    enabled: false,
+  });
+
+  const update = {
+    ...target,
+    type: "update-response-override",
+    resultBody: '[["updated"]]',
+  };
+  for (const [request, sender] of [
+    [{ ...update, resultBody: '[["missing kwargs object"],[]]' }, panel],
+    [{ ...update, token: crypto.randomUUID() }, panel],
+    [update, { ...panel, url: `${extensionUrl}src/popup/popup.html` }],
+  ]) {
+    assert.deepEqual(await send(request, sender), { ok: false });
+  }
+
+  assert.equal((await readStored()).rule.resultBody, rule.resultBody);
+  assert.deepEqual(await send(update), { ok: true });
+  const saved = {
+    ...rule,
+    resultBody: update.resultBody,
+    persistent: { enabled: false, revision: 2 },
+  };
+  assert.deepEqual((await readStored()).rule, saved);
+  assert.deepEqual(routed.at(-1), [
+    arm.tabId,
+    { type: "sync-persistent-override", rule: saved },
+    { documentId: arm.documentId },
+  ]);
+});
+
 test("deletes a persistent override and rejects a late readiness report", async (t) => {
   const { routed, send, rule, readStatus, readStored } =
     await openWorkerWithPersistentOverride(t);
@@ -325,21 +363,21 @@ test("accepts a standalone Inspector only for its source tab", async (t) => {
   assert.deepEqual(await send({ ...arm, resultBody }, standalone), {
     ok: true,
   });
-  assert.deepEqual(send(getSaved, standalone), { saved: { resultBody } });
+  assert.deepEqual(await send(getSaved, standalone), { saved: { resultBody } });
 });
 
 test("retains only accepted override configurations and only exposes them to the panel", async (t) => {
   t.after(() => delete globalThis.chrome);
   const { send } = await openWorker();
-  assert.deepEqual(send(getSaved), { saved: null });
+  assert.deepEqual(await send(getSaved), { saved: null });
   assert.deepEqual(await send(arm), { ok: true });
-  assert.deepEqual(send(getSaved), { saved: { resultBody: null } });
+  assert.deepEqual(await send(getSaved), { saved: { resultBody: null } });
   assert.deepEqual(await send({ ...arm, resultBody }), { ok: true });
-  assert.deepEqual(send(getSaved), { saved: { resultBody } });
+  assert.deepEqual(await send(getSaved), { saved: { resultBody } });
 
   chrome.tabs.sendMessage = async () => ({ ok: false });
   assert.deepEqual(await send({ ...arm, resultBody: "[]" }), { ok: false });
-  assert.deepEqual(send(getSaved), { saved: { resultBody } });
+  assert.deepEqual(await send(getSaved), { saved: { resultBody } });
   for (const [request, sender] of [
     [getSaved, { ...panel, id: "different-extension" }],
     [getSaved, { ...panel, url: `${extensionUrl}src/popup/popup.html` }],
@@ -349,7 +387,7 @@ test("retains only accepted override configurations and only exposes them to the
     [{ ...getSaved, documentId: "different-document" }, panel],
     [{ ...getSaved, resultMessageId: 999 }, panel],
   ]) {
-    assert.deepEqual(send(request, sender), { saved: null });
+    assert.deepEqual(await send(request, sender), { saved: null });
   }
 
   send(
@@ -359,7 +397,7 @@ test("retains only accepted override configurations and only exposes them to the
     },
     frame,
   );
-  assert.deepEqual(send(getSaved), { saved: { resultBody } });
+  assert.deepEqual(await send(getSaved), { saved: { resultBody } });
   const { socket } = send({ ...getSaved, type: "get-socket-detail" });
   assert.equal(JSON.stringify(socket).includes("edited"), false);
 });
@@ -390,7 +428,7 @@ test("pending override acknowledgements preserve newer captures and do not outli
   assert.deepEqual(await second, { ok: true });
   pending[0]();
   assert.deepEqual(await first, { ok: true });
-  assert.deepEqual(send(getSaved), { saved: { resultBody } });
+  assert.deepEqual(await send(getSaved), { saved: { resultBody } });
   assert.equal(
     send({ ...getSaved, type: "get-socket-detail" }).socket.lastMessageAt,
     "2026-11-23T09:00:00.000Z",
@@ -402,10 +440,10 @@ test("pending override acknowledgements preserve newer captures and do not outli
     frameId: arm.frameId,
     documentId: "new-document",
   });
-  assert.deepEqual(send(getSaved), { saved: null });
+  assert.deepEqual(await send(getSaved), { saved: null });
   pending[2]();
   assert.deepEqual(await stale, { ok: true });
-  assert.deepEqual(send(getSaved), { saved: null });
+  assert.deepEqual(await send(getSaved), { saved: null });
 
   const { send: sendFresh } = await openWorker();
   assert.deepEqual(await sendFresh({ ...arm, resultBody }), { ok: true });
@@ -413,10 +451,10 @@ test("pending override acknowledgements preserve newer captures and do not outli
   chrome.tabs.sendMessage = () => freshAck.promise;
   const pendingClear = sendFresh(arm);
   sendFresh({ type: "clear-messages", tabId: arm.tabId });
-  assert.deepEqual(sendFresh(getSaved), { saved: null });
+  assert.deepEqual(await sendFresh(getSaved), { saved: null });
   freshAck.resolve({ ok: true });
   assert.deepEqual(await pendingClear, { ok: true });
-  assert.deepEqual(sendFresh(getSaved), { saved: null });
+  assert.deepEqual(await sendFresh(getSaved), { saved: null });
 });
 
 test("saved configurations stay bounded by count and body size within a socket", async (t) => {
@@ -449,15 +487,15 @@ test("saved configurations stay bounded by count and body size within a socket",
   assert.deepEqual(await send(arm), { ok: true });
   let latest;
   for (let index = 1; index <= 64; index++) latest = await saveSample(index);
-  assert.deepEqual(send(getSaved), { saved: null });
-  assert.deepEqual(send(latest), { saved: { resultBody: null } });
+  assert.deepEqual(await send(getSaved), { saved: null });
+  assert.deepEqual(await send(latest), { saved: { resultBody: null } });
 
   const fullBody = JSON.stringify([["x".repeat(1_048_570)]]);
   const oldestLarge = await saveSample(65, fullBody);
   for (let index = 66; index <= 69; index++)
     latest = await saveSample(index, fullBody);
-  assert.deepEqual(send(oldestLarge), { saved: null });
-  assert.equal(send(latest).saved.resultBody.length, fullBody.length);
+  assert.deepEqual(await send(oldestLarge), { saved: null });
+  assert.equal((await send(latest)).saved.resultBody.length, fullBody.length);
 });
 
 test("the worker publishes armed source changes and clears them on navigation", async (t) => {

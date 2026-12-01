@@ -385,6 +385,7 @@
           : getEntry(persistentRules, matchKey(call.procedure, call.topic))
               ?.body;
       removeCall(requestId, true);
+      rememberResult(messageId, call, payload);
 
       if (body) {
         // Keep the event and its current RESULT details and change only its body.
@@ -396,13 +397,19 @@
             value: rawText,
             configurable: true,
           });
-          return { ...payload, rawText, parsed, overridden: true };
+          const originalResultBody = serializeReloadBody(frame.slice(3));
+          return {
+            ...payload,
+            rawText,
+            parsed,
+            overridden: true,
+            originalResultBody,
+          };
         } catch {
           // An event that cannot be extended still delivers its original data.
         }
       }
 
-      rememberResult(messageId, call, payload);
       return payload;
     }
 
@@ -619,13 +626,28 @@
     }
 
     function emitMessage(direction, messageId, payload) {
+      const { originalResultBody, ...delivered } = payload;
+      const timestamp = new Date().toISOString();
+      if (delivered.overridden === true && hasOwn(delivered, "overridden"))
+        dispatchPrivateOverrideEvent(
+          "overridden-result",
+          stringifyJson({
+            __proto__: null,
+            socketId,
+            messageId,
+            timestamp,
+            url: endpoint,
+            rawText: delivered.rawText,
+            originalResultBody,
+          }),
+        );
       postSocketMessage({
         socketId,
         messageId,
         direction,
-        timestamp: new Date().toISOString(),
+        timestamp,
         url: endpoint,
-        ...payload,
+        ...delivered,
       });
     }
 
