@@ -7,6 +7,9 @@ const openCount = document.querySelector("#open-count");
 const messageCount = document.querySelector("#message-count");
 const lastMessage = document.querySelector("#last-message");
 const checkTabButton = document.querySelector("#check-tab");
+const connectionSection = document.querySelector("#connection-section");
+const connectionList = document.querySelector("#connection-list");
+const openError = document.querySelector("#open-error");
 const clock = new Intl.DateTimeFormat(undefined, {
   hour: "2-digit",
   minute: "2-digit",
@@ -15,6 +18,7 @@ const clock = new Intl.DateTimeFormat(undefined, {
 });
 const numbers = new Intl.NumberFormat();
 let checking = false;
+let opening = false;
 
 function showStatus(state, label) {
   captureStatus.dataset.state = state;
@@ -59,6 +63,68 @@ function showSummary(sockets) {
   else showStatus("empty", "No WAMP detected");
 }
 
+function showOpenError(message = "") {
+  openError.textContent = message;
+  openError.hidden = !message;
+}
+
+async function openConnection(tab, socket) {
+  if (opening || checking) return;
+  opening = true;
+  showOpenError();
+  const url = new URL(chrome.runtime.getURL("src/devtools/panel.html"));
+  url.searchParams.set("tabId", String(tab.id));
+  url.searchParams.set("frameId", String(socket.frameId ?? 0));
+  url.searchParams.set("socketId", String(socket.id));
+  if (socket.documentId) url.searchParams.set("documentId", socket.documentId);
+  try {
+    await chrome.tabs.create({
+      url: url.href,
+      windowId: tab.windowId,
+      openerTabId: tab.id,
+    });
+  } catch {
+    showOpenError("Could not open WAMP Inspector. Try again.");
+  } finally {
+    opening = false;
+  }
+}
+
+function showConnections(tab, sockets) {
+  const connections = sockets
+    .filter((socket) => Number.isSafeInteger(socket.id) && socket.id >= 0)
+    .toSorted(
+      (first, second) =>
+        Number(second.state === "OPEN") - Number(first.state === "OPEN") ||
+        (Date.parse(second.createdAt) || 0) -
+          (Date.parse(first.createdAt) || 0),
+    );
+  const items = connections.map((socket) => {
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+
+    const endpoint = document.createElement("span");
+    endpoint.className = "connection-endpoint";
+    endpoint.textContent = socket.url || "Unknown endpoint";
+    button.title = endpoint.textContent;
+
+    const meta = document.createElement("span");
+    meta.className = "connection-meta";
+    const state = socket.state ?? "UNKNOWN";
+    const time = Date.parse(socket.createdAt);
+    const started = Number.isFinite(time) ? clock.format(time) : "—";
+    meta.textContent = `${state[0]}${state.slice(1).toLowerCase()} · Frame ${socket.frameId ?? 0} · ${started}`;
+
+    button.append(endpoint, meta);
+    button.addEventListener("click", () => openConnection(tab, socket));
+    item.append(button);
+    return item;
+  });
+  connectionList.replaceChildren(...items);
+  connectionSection.hidden = items.length === 0;
+}
+
 async function checkCurrentTab() {
   if (checking) return;
   checking = true;
@@ -66,6 +132,9 @@ async function checkCurrentTab() {
   showStatus("checking", "Checking this tab…");
   tabDetails.hidden = true;
   summary.hidden = true;
+  connectionSection.hidden = true;
+  connectionList.replaceChildren();
+  showOpenError();
 
   try {
     const [tab] = await chrome.tabs.query({
@@ -98,6 +167,7 @@ async function checkCurrentTab() {
     }
 
     showSummary(response.sockets);
+    showConnections(tab, response.sockets);
   } catch {
     showStatus("error", "Could not check this tab");
   } finally {

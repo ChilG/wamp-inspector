@@ -8,7 +8,14 @@ import { subscribeToCapture } from "./panel-capture-stream.js";
 import { bindResponseOverrides } from "./panel-response-overrides.js";
 import { bindResponseOverride } from "./panel-response-override.js";
 import { PayloadColumns } from "./panel-payload-columns.js";
-import { bindConnectionPicker } from "./panel-connection-picker.js";
+import {
+  bindConnectionPicker,
+  bindSocketMetadata,
+  compareSockets,
+  socketKey,
+  updateSocketView,
+} from "./panel-connection-picker.js";
+import { observeTabTarget, readPanelTarget } from "./panel-target.js";
 import {
   EMPTY_PREVIEW,
   PreviewTabStrip,
@@ -23,7 +30,12 @@ import { sendCaptureRequest } from "../shared/capture-client.js";
 const $ = (selector) => document.querySelector(selector);
 const clone = (name) =>
   $(`#${name}-template`).content.firstElementChild.cloneNode(true);
-const tabId = chrome.devtools.inspectedWindow.tabId;
+const target = readPanelTarget(
+  chrome.devtools?.inspectedWindow?.tabId,
+  location.search,
+);
+const tabId = target?.tabId;
+const connectionNotice = $("#connection-notice");
 const connectionPicker = bindConnectionPicker(
   $(".socket-select"),
   chooseSocket,
@@ -33,7 +45,7 @@ const closedConnections = $("#closed-connections");
 const closedHistory = $("#closed-history");
 const clearButton = $("#clear");
 const socketDetails = $("#socket-details");
-const metadata = $("#metadata");
+const renderSocketMetadata = bindSocketMetadata(socketDetails, $("#metadata"));
 const stream = $(".stream");
 const columnResize = new MessageColumnResize(stream);
 bindTopicColumn(stream, $("#show-topic-column"), columnResize);
@@ -89,12 +101,6 @@ const messageClock = new Intl.DateTimeFormat(undefined, {
   ...clockOptions,
   fractionalSecondDigits: 3,
 });
-const stateLabels = {
-  OPEN: "Open",
-  CONNECTING: "Connecting",
-  CLOSING: "Closing",
-  CLOSED: "Closed",
-};
 const directions = {
   sent: ["↑", "Sent"],
   received: ["↓", "Received"],
@@ -102,6 +108,10 @@ const directions = {
 };
 
 let selectedSocketKey = null;
+let launchSocketKey = target?.kind === "tab" ? socketKey(target.socket) : null;
+let missingLaunchSocket = false;
+let stopCapture = null;
+let captureEnded = false;
 let selectedMessageKey = null;
 let savedOverridePayload = null;
 let rowViews = new Map();
@@ -114,7 +124,6 @@ let messagesQueued = false;
 let refreshRetry = null;
 let refreshRetryDelay = 250;
 let clearing = false;
-let visibleMetadata = "";
 let pageUrlKnown = false;
 
 const messageSearch = new MessageSearch();
@@ -141,19 +150,10 @@ function setPageUrl(url) {
   page.title = address;
 }
 
-function stateLabel(state) {
-  return Object.hasOwn(stateLabels, state) ? stateLabels[state] : "Unknown";
-}
-
 function setCaptureStatus(message) {
   const status = $("#capture-status");
   text(status, message);
   status.hidden = !message;
-}
-
-function socketKey(socket) {
-  const key = `${socket.frameId ?? 0}:${socket.id}`;
-  return socket.documentId ? `${key}:${socket.documentId}` : key;
 }
 
 function createSocketView(key) {
@@ -161,38 +161,6 @@ function createSocketView(key) {
   const button = item.querySelector("button");
   button.addEventListener("click", () => chooseSocket(key));
   return { item, button, option: new Option("", key), socket: null };
-}
-
-function updateSocketView(view, socket) {
-  view.socket = socket;
-  const state = stateLabel(socket.state);
-  const address =
-    typeof socket.url === "string" && socket.url
-      ? socket.url
-      : "Unknown endpoint";
-  const endpoint = address.replace(/^wss?:\/\//, "");
-  const frame = `Frame ${socket.frameId ?? 0}`;
-  const time = formatTime(socket.createdAt, connectionClock);
-  const status = view.item.querySelector(".status");
-  const stateCode = socket.state ?? "";
-  view.presentation = { address, endpoint, frame, state, stateCode, time };
-
-  text(view.item.querySelector("code"), endpoint);
-  text(status, state);
-  status.dataset.state = stateCode;
-  text(view.item.querySelector(".frame"), frame);
-  text(view.item.querySelector("time"), time);
-  view.button.title = address;
-  text(view.option, `${endpoint} · ${frame} · ${state} · ${time}`);
-}
-
-function compareSockets(first, second) {
-  const openFirst =
-    Number(second.state === "OPEN") - Number(first.state === "OPEN");
-  return (
-    openFirst ||
-    (Date.parse(second.createdAt) || 0) - (Date.parse(first.createdAt) || 0)
-  );
 }
 
 function updateOverrideResponseTarget() {
@@ -215,7 +183,7 @@ function updateSocketSelection() {
 }
 
 /** @param {import("../shared/capture-contracts.js").SocketSummary[]} socketList */
-function renderSockets(socketList) {
+function renderSockets(socketList, fromCapture = false) {
   const sorted = socketList
     .filter((socket) => Number.isSafeInteger(socket?.id))
     .toSorted(compareSockets);
@@ -226,7 +194,9 @@ function renderSockets(socketList) {
   for (const socket of sorted) {
     const key = socketKey(socket);
     const view = sockets.get(key) ?? createSocketView(key);
-    updateSocketView(view, socket);
+    updateSocketView(view, socket, (createdAt) =>
+      formatTime(createdAt, connectionClock),
+    );
     sockets.set(key, view);
     retained.add(key);
     (socket.state === "CLOSED" ? closed : open).push(view);
@@ -254,41 +224,24 @@ function renderSockets(socketList) {
   $("#no-connections").hidden = open.length > 0;
   closedHistory.hidden = closed.length === 0;
 
-  if (!sockets.has(selectedSocketKey)) {
+  if (fromCapture && launchSocketKey !== null) {
+    const requested = sockets.get(launchSocketKey);
+    launchSocketKey = null;
+    if (requested) {
+      setSelectedSocket(requested.option.value);
+      if (requested.socket.state === "CLOSED") closedHistory.open = true;
+    } else {
+      missingLaunchSocket = true;
+      connectionNotice.hidden = false;
+      clearMessageView("Select a connection to view messages.");
+    }
+  }
+  if (!missingLaunchSocket && !sockets.has(selectedSocketKey)) {
     const first = open[0] ?? closed[0];
     setSelectedSocket(first?.option.value ?? null);
     if (first?.socket.state === "CLOSED") closedHistory.open = true;
   }
   updateSocketSelection();
-}
-
-function renderSocketMetadata(socket) {
-  socketDetails.hidden = !socket;
-  if (!socket) return;
-
-  const fields = [
-    ["Endpoint", socket.url || "Unknown endpoint"],
-    ["State", stateLabel(socket.state)],
-    ["Frame", socket.frameId ?? 0],
-    ["Protocol", socket.protocol],
-    ["Requested", socket.requestedProtocols],
-    ["Extensions", socket.extensions],
-    ["Last event", socket.eventType],
-  ];
-  const signature = JSON.stringify(fields);
-  if (signature === visibleMetadata) return;
-  visibleMetadata = signature;
-  metadata.replaceChildren(
-    ...fields.map(([heading, value]) => {
-      const group = document.createElement("div");
-      const term = document.createElement("dt");
-      const detail = document.createElement("dd");
-      text(term, heading);
-      text(detail, value || (value === 0 ? 0 : "—"));
-      group.append(term, detail);
-      return group;
-    }),
-  );
 }
 
 function resetInspector() {
@@ -630,6 +583,8 @@ function setSelectedSocket(key) {
 function chooseSocket(key) {
   const view = sockets.get(key);
   if (!view) return;
+  missingLaunchSocket = false;
+  connectionNotice.hidden = true;
   if (view.socket.state === "CLOSED") closedHistory.open = true;
   if (!setSelectedSocket(key)) return;
   updateSocketSelection();
@@ -667,6 +622,7 @@ function queueCaptureRefresh({ connections = false, messages = false }) {
 
 async function refreshCapture() {
   if (
+    captureEnded ||
     refreshing ||
     clearing ||
     refreshRetry !== null ||
@@ -690,7 +646,7 @@ async function refreshCapture() {
       if (revision !== captureRevision || clearing) return;
       if (!Array.isArray(response?.sockets))
         throw new Error("Missing socket list");
-      renderSockets(response.sockets);
+      renderSockets(response.sockets, true);
       renderOverrides(overrideStatus?.overrides ?? []);
     }
     if (readMessages || selectedSocketKey !== previousSocketKey)
@@ -745,7 +701,7 @@ function resetCapture() {
 
 $("#close-inspector").addEventListener("click", hideInspector);
 clearButton.addEventListener("click", async () => {
-  if (clearing) return;
+  if (clearing || captureEnded) return;
   clearing = true;
   clearButton.disabled = true;
   const revision = ++captureRevision;
@@ -772,23 +728,56 @@ clearButton.addEventListener("click", async () => {
     }
   } finally {
     clearing = false;
-    clearButton.disabled = false;
+    clearButton.disabled = captureEnded;
   }
   queueCaptureRefresh({ connections: true, messages: true });
 });
 
-chrome.devtools.network.onNavigated.addListener((url) => {
+function handleNavigation(url) {
   resetCapture();
   setPageUrl(url);
-  queueCaptureRefresh({ connections: true, messages: true });
-});
+  if (stopCapture) queueCaptureRefresh({ connections: true, messages: true });
+}
 
-chrome.devtools.inspectedWindow.eval("location.href", (url, exception) => {
-  if (!pageUrlKnown) setPageUrl(exception ? null : url);
-});
+function endCapture(message) {
+  captureEnded = true;
+  stopCapture?.();
+  window.clearTimeout(refreshRetry);
+  resetCapture();
+  connectionNotice.hidden = true;
+  clearButton.disabled = true;
+  if (!pageUrlKnown) setPageUrl(null);
+  clearMessageView("");
+  setCaptureStatus(message);
+}
+
+function startCapture() {
+  if (captureEnded) return;
+  clearButton.disabled = false;
+  stopCapture = subscribeToCapture(tabId, onCaptureUpdate, () => {
+    setCaptureStatus("Reconnecting to the background worker…");
+  });
+}
 
 clearMessageView("No WAMP messages captured yet.");
 renderSockets([]);
-subscribeToCapture(tabId, onCaptureUpdate, () => {
-  setCaptureStatus("Reconnecting to the background worker…");
-});
+if (target?.kind === "devtools") {
+  chrome.devtools.network.onNavigated.addListener(handleNavigation);
+  chrome.devtools.inspectedWindow.eval("location.href", (url, exception) => {
+    if (!pageUrlKnown) setPageUrl(exception ? null : url);
+  });
+  startCapture();
+} else if (target?.kind === "tab") {
+  clearButton.disabled = true;
+  const { ready, stop } = observeTabTarget(tabId, {
+    onUrl: setPageUrl,
+    onNavigate: handleNavigation,
+    onClosed: () => endCapture("The source tab is no longer available."),
+  });
+  window.addEventListener("pagehide", stop, { once: true });
+  void ready.then((available) => {
+    if (available) startCapture();
+  });
+} else {
+  endCapture("Select a connection from the WAMP Inspector toolbar popup.");
+}

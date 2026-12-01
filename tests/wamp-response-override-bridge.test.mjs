@@ -300,6 +300,34 @@ test("the worker rejects closed connections, unrelated, progressive, and overrid
   }
 });
 
+test("accepts a standalone Inspector only for its source tab", async (t) => {
+  t.after(() => delete globalThis.chrome);
+  const { routed, send } = await openWorker();
+  const standalone = {
+    ...panel,
+    frameId: 0,
+    tab: { id: 20 },
+    url: `${panel.url}?tabId=7&frameId=3&socketId=2&documentId=embed-document`,
+  };
+  for (const sender of [
+    { ...standalone, id: "other-extension" },
+    { ...standalone, frameId: 1 },
+    { ...standalone, tab: undefined },
+    { ...standalone, url: standalone.url.replace("tabId=7", "tabId=70") },
+    {
+      ...standalone,
+      url: standalone.url.replace("panel.html?", "panel.html-copy?"),
+    },
+  ]) {
+    assert.deepEqual(await send(arm, sender), { ok: false });
+  }
+  assert.deepEqual(routed, []);
+  assert.deepEqual(await send({ ...arm, resultBody }, standalone), {
+    ok: true,
+  });
+  assert.deepEqual(send(getSaved, standalone), { saved: { resultBody } });
+});
+
 test("retains only accepted override configurations and only exposes them to the panel", async (t) => {
   t.after(() => delete globalThis.chrome);
   const { send } = await openWorker();

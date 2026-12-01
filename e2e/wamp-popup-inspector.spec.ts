@@ -1,0 +1,222 @@
+import { expect, test, type FrameLocator } from "@playwright/test";
+import {
+  openToolbarPopup,
+  withWampExtension,
+  type ExtensionFixture,
+} from "./fixtures/wamp-inspector.js";
+
+type Popup = Awaited<ReturnType<typeof openToolbarPopup>>;
+
+async function sendCall(app: FrameLocator, procedure: string) {
+  await app.getByRole("textbox", { name: "Procedure" }).fill(procedure);
+  await app.getByRole("button", { name: "Send CALL" }).click();
+  await expect(app.getByRole("status", { name: "CALL state" })).toContainText(
+    "Received",
+  );
+}
+
+async function launchInspector(
+  popup: Popup,
+  source: ExtensionFixture,
+  button: string,
+) {
+  await expect
+    .poll(() => popup.evaluate<boolean>(`Boolean(${button})`))
+    .toBe(true);
+  const panelUrl = `chrome-extension://${source.id}/src/devtools/panel.html`;
+  const [panel] = await Promise.all([
+    source.page.context().waitForEvent("page"),
+    popup.evaluate(`setTimeout(() => (${button}).click(), 0)`),
+  ]);
+  await expect(panel).toHaveURL((url) => url.href.startsWith(panelUrl));
+  return panel;
+}
+
+test("opens the exact WAMP connection from the toolbar and follows its source tab", async () => {
+  test.setTimeout(60_000);
+  await withWampExtension(async (source) => {
+    const { page, app } = source;
+    const longEndpointQuery = "very-long-connection-name-".repeat(12);
+    await page.evaluate((query) => {
+      const second = document.createElement("iframe");
+      second.title = "Second WAMP app";
+      second.src = "/app";
+      document.body.append(second);
+      for (let index = 0; index < 5; index += 1) {
+        const frame = document.createElement("iframe");
+        frame.title = "Extra WAMP app " + index;
+        frame.hidden = true;
+        frame.src = "/app?connection=" + query + index;
+        document.body.append(frame);
+      }
+    }, longEndpointQuery);
+
+    const secondApp = page.frameLocator('iframe[title="Second WAMP app"]');
+    await expect(
+      secondApp.getByRole("status", { name: "Connection status" }),
+    ).toHaveText("Connected");
+    await expect(
+      page
+        .frameLocator('iframe[title="Extra WAMP app 4"]')
+        .locator("form button"),
+    ).toBeEnabled();
+    await sendCall(app, "demo.primary");
+    await sendCall(secondApp, "demo.secondary");
+
+    const popup = await openToolbarPopup(source);
+    const buttons = "[...document.querySelectorAll('#connection-list button')]";
+    await expect
+      .poll(() => popup.evaluate<number>(`${buttons}.length`))
+      .toBe(7);
+    const layout = await popup.evaluate<{
+      popupWidth: number;
+      contentWidth: number;
+      scrollable: boolean;
+      endpointClipped: boolean;
+      focused: boolean;
+    }>(`(() => {
+      const list = document.querySelector('#connection-list');
+      const endpoint = [...list.querySelectorAll('.connection-endpoint')]
+        .find(node => node.textContent.includes('?connection='));
+      const button = endpoint.closest('button');
+      button.focus();
+      return {
+        popupWidth: innerWidth,
+        contentWidth: document.documentElement.scrollWidth,
+        scrollable: list.scrollHeight > list.clientHeight,
+        endpointClipped: endpoint.scrollWidth > endpoint.clientWidth,
+        focused: document.activeElement === button
+      };
+    })()`);
+    if (!layout) throw new Error("Could not measure the toolbar popup");
+    expect(layout.popupWidth).toBeLessThanOrEqual(320);
+    expect(layout.contentWidth).toBeLessThanOrEqual(layout.popupWidth);
+    expect(layout.scrollable).toBe(true);
+    expect(layout.endpointClipped).toBe(true);
+    expect(layout.focused).toBe(true);
+
+    const panel = await launchInspector(
+      popup,
+      source,
+      `${buttons}.filter(button =>
+        button.querySelector('.connection-endpoint').textContent.endsWith('/wire')
+      ).at(-1)`,
+    );
+    const errors: string[] = [];
+    panel.on("pageerror", (error) => errors.push(error.message));
+    panel.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text());
+    });
+    const messages = panel.getByRole("list", { name: "WAMP messages" });
+    await expect(
+      messages.getByText("demo.primary", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      messages.getByText("demo.secondary", { exact: true }),
+    ).toHaveCount(0);
+    const originalInspectorUrl = panel.url();
+
+    await panel.setViewportSize({ width: 420, height: 650 });
+    await expect(
+      panel.getByRole("combobox", { name: "Connection" }),
+    ).toBeVisible();
+    await expect(
+      messages.getByText("demo.primary", { exact: true }),
+    ).toBeVisible();
+    await panel.screenshot({
+      path: test.info().outputPath("inspector-narrow.png"),
+    });
+    await panel.setViewportSize({ width: 1100, height: 720 });
+    await expect(
+      panel.getByRole("complementary", { name: "WebSocket connections" }),
+    ).toBeVisible();
+    await panel.screenshot({
+      path: test.info().outputPath("inspector-wide.png"),
+    });
+
+    await sendCall(app, "demo.live");
+    const liveCall = messages.getByText("demo.live", { exact: true });
+    await expect(liveCall).toBeVisible();
+    await liveCall.click();
+    await panel.getByRole("button", { name: "Override response" }).click();
+    await panel
+      .locator("#response-override-body")
+      .fill(JSON.stringify([["popup-override"]]));
+    await panel.getByRole("button", { name: "Apply once" }).click();
+    await expect(
+      panel.getByText("Override pending", { exact: true }),
+    ).toBeVisible();
+    await sendCall(app, "demo.live");
+    await expect(app.getByRole("log", { name: "Reply frame" })).toContainText(
+      "popup-override",
+    );
+
+    await page.getByRole("button", { name: "Football" }).click();
+    await expect(panel.locator("#inspected-url")).toContainText(
+      "/sport/football",
+    );
+    await expect(
+      messages.getByText("demo.primary", { exact: true }),
+    ).toBeVisible();
+
+    await page.locator('iframe[title="Second WAMP app"]').evaluate((frame) => {
+      (frame as HTMLIFrameElement).src = "/app?connection=replaced";
+    });
+    await expect(
+      panel.getByText("Closed connections", { exact: true }),
+    ).toBeVisible();
+    const closedPopup = await openToolbarPopup(source);
+    const closedPanel = await launchInspector(
+      closedPopup,
+      source,
+      `${buttons}.find(button => button.querySelector('.connection-meta').textContent.startsWith('Closed'))`,
+    );
+    await expect(
+      closedPanel
+        .getByRole("list", { name: "WAMP messages" })
+        .getByText("demo.secondary", { exact: true }),
+    ).toBeVisible();
+    await closedPanel.close();
+
+    await page.reload();
+    await expect(
+      app.getByRole("status", { name: "Connection status" }),
+    ).toHaveText("Connected");
+    await expect(
+      messages.getByText("demo.primary", { exact: true }),
+    ).toHaveCount(0);
+    await sendCall(app, "demo.after-reload");
+    await expect(
+      messages.getByText("demo.after-reload", { exact: true }),
+    ).toBeVisible();
+
+    const stalePanel = await page.context().newPage();
+    await stalePanel.goto(originalInspectorUrl);
+    await stalePanel.setViewportSize({ width: 420, height: 650 });
+    await expect(
+      stalePanel.getByText("This connection is no longer available."),
+    ).toBeVisible();
+    const picker = stalePanel.getByRole("combobox", { name: "Connection" });
+    await expect(picker).toHaveValue("");
+    const replacementKey = await picker
+      .locator("optgroup option")
+      .getAttribute("value");
+    await picker.selectOption(replacementKey!);
+    await expect(
+      stalePanel.getByText("demo.after-reload", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      stalePanel.getByText("This connection is no longer available."),
+    ).toBeHidden();
+
+    await page.close();
+    await expect(
+      panel.getByText("The source tab is no longer available."),
+    ).toBeVisible();
+    await expect(
+      panel.getByRole("button", { name: "Clear messages" }),
+    ).toBeDisabled();
+    await expect(messages.getByRole("listitem")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+});

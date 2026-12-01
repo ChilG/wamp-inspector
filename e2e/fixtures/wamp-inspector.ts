@@ -187,9 +187,33 @@ type InspectorFixture = {
   restartWorker: () => Promise<void>;
 };
 
-export async function withInspector(
-  run: (context: InspectorFixture) => Promise<void>,
+export type ExtensionFixture = {
+  fixture: WampFixture;
+  page: Page;
+  app: FrameLocator;
+  root: CDPSession;
+  id: string;
+  targetId: string;
+  existing: Set<string>;
+};
+
+export async function openToolbarPopup({
+  root,
+  id,
+  targetId,
+  page,
+}: ExtensionFixture) {
+  await page.bringToFront();
+  await root.send("Extensions.triggerAction", { id, targetId });
+  const popupUrl = `chrome-extension://${id}/src/popup/popup.html`;
+  const popup = await waitForTarget(root, (target) => target.url === popupUrl);
+  return attach(root, popup);
+}
+
+export async function withWampExtension(
+  run: (context: ExtensionFixture) => Promise<void>,
   options?: Parameters<typeof startWampPage>[0],
+  autoOpenDevTools = false,
 ) {
   const directory = await mkdtemp(join(tmpdir(), "wamp-e2e-"));
   let fixture: WampFixture | undefined;
@@ -205,7 +229,7 @@ export async function withInspector(
       ignoreDefaultArgs: ["--disable-extensions"],
       args: [
         "--enable-unsafe-extension-debugging",
-        "--auto-open-devtools-for-tabs",
+        ...(autoOpenDevTools ? ["--auto-open-devtools-for-tabs"] : []),
       ],
     });
     const root = await chrome.browser()!.newBrowserCDPSession();
@@ -218,7 +242,10 @@ export async function withInspector(
       ),
     );
     const pageReady = chrome.waitForEvent("page");
-    await root.send("Target.createTarget", { url: fixture.origin });
+    const { targetId } = await root.send("Target.createTarget", {
+      url: fixture.origin,
+      forTab: !autoOpenDevTools,
+    });
     const page = await pageReady;
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
@@ -230,19 +257,32 @@ export async function withInspector(
       app.getByRole("status", { name: "Connection status" }),
     ).toHaveText("Connected");
 
-    const { inspect, frontend } = await openInspector(root, existing);
-    await run({
-      fixture,
-      page,
-      app,
-      inspect,
-      frontend,
-      restartWorker: () => restartExtensionWorker(root, page.context(), id),
-    });
+    await run({ fixture, page, app, root, id, targetId, existing });
     expect(errors).toEqual([]);
   } finally {
     await chrome?.close();
     await fixture?.close();
     await rm(directory, { recursive: true, force: true });
   }
+}
+
+export async function withInspector(
+  run: (context: InspectorFixture) => Promise<void>,
+  options?: Parameters<typeof startWampPage>[0],
+) {
+  await withWampExtension(
+    async ({ root, id, existing, fixture, page, app }) => {
+      const { inspect, frontend } = await openInspector(root, existing);
+      await run({
+        fixture,
+        page,
+        app,
+        inspect,
+        frontend,
+        restartWorker: () => restartExtensionWorker(root, page.context(), id),
+      });
+    },
+    options,
+    true,
+  );
 }

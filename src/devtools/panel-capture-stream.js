@@ -90,16 +90,16 @@ export function subscribeToCapture(tabId, onMessage, onDisconnected) {
     if (port) post(port, { type: "ping" });
   }, KEEPALIVE_MS);
 
-  window.addEventListener(
-    "pagehide",
-    () => {
-      stopped = true;
-      window.clearInterval(keepalive);
-      window.clearTimeout(reconnectTimer ?? undefined);
-      if (port) disconnect(port);
-    },
-    { once: true },
-  );
+  function stop() {
+    if (stopped) return;
+    stopped = true;
+    window.removeEventListener("pagehide", stop);
+    window.clearInterval(keepalive);
+    window.clearTimeout(reconnectTimer ?? undefined);
+    if (port) disconnect(port);
+  }
 
+  window.addEventListener("pagehide", stop, { once: true });
   connect();
+  return stop;
 }

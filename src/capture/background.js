@@ -357,11 +357,18 @@ function findOverrideSource(request, sender) {
 
 /** @param {chrome.runtime.MessageSender} sender @param {number} tabId */
 function isOverridePanel(sender, tabId) {
+  if (sender.id !== extensionId || !Number.isSafeInteger(tabId) || tabId < 0)
+    return false;
+
+  const panelUrl = chrome.runtime.getURL("src/devtools/panel.html");
+  const senderUrl = sender.url;
+  if (senderUrl === panelUrl) return true;
+
   return (
-    sender.id === extensionId &&
-    sender.url === chrome.runtime.getURL("src/devtools/panel.html") &&
-    Number.isSafeInteger(tabId) &&
-    tabId >= 0
+    sender.frameId === 0 &&
+    typeof sender.tab?.id === "number" &&
+    senderUrl?.startsWith(`${panelUrl}?`) === true &&
+    new URL(senderUrl).searchParams.get("tabId") === String(tabId)
   );
 }
 
