@@ -388,6 +388,55 @@ test("forwards override status from the detached channel and ignores public look
   ]);
 });
 
+test("pairs an overridden capture with the authoritative private result", async () => {
+  const sent = [];
+  const bridge = setup(async (message) => sent.push(structuredClone(message)));
+  const result = {
+    socketId: 1,
+    messageId: 9,
+    timestamp: "2026-11-23T09:00:00.000Z",
+    url: "ws://fixture.invalid/wamp",
+    rawText: '[50,1,{},["delivered"]]',
+    originalResultBody: '[["server"]]',
+  };
+  const signal = {
+    ...data,
+    payload: {
+      ...result,
+      direction: "received",
+      overridden: true,
+      originalResultBody: '[["public"]]',
+    },
+  };
+
+  await bridge.deliver(signal);
+  assert.deepEqual(sent, []);
+  bridge.overrideChannel.dispatchEvent(
+    new CustomEvent("wamp-inspector:overridden-result", {
+      detail: JSON.stringify(result),
+    }),
+  );
+  await bridge.deliver({
+    ...signal,
+    payload: { ...signal.payload, rawText: "[]" },
+  });
+  assert.deepEqual(sent, []);
+  await bridge.deliver(signal);
+  await bridge.deliver(signal);
+
+  assert.deepEqual(sent, [
+    {
+      type: "ws-message",
+      payload: {
+        ...result,
+        direction: "received",
+        format: "text",
+        overridden: true,
+      },
+    },
+  ]);
+});
+
 test("detaches from an open page when the extension runtime disappears", async () => {
   const bridge = setup();
   delete bridge.chrome.runtime;

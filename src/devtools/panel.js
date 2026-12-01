@@ -69,6 +69,7 @@ const payloadSearch = new PayloadSearch(inspector, payloads, () =>
   panelResize.update(),
 );
 const overrideBody = $("#response-override-body");
+let overrideRevision = "";
 const renderOverrides = bindResponseOverrides({
   tabId,
   onChange: () => queueCaptureRefresh({ connections: true }),
@@ -170,7 +171,7 @@ function updateOverrideResponseTarget() {
   const selected = sockets.get(selectedSocketKey);
   const message = rowViews.get(selectedMessageKey)?.message ?? null;
   renderPreviewContext(message, selected?.presentation);
-  setOverrideCall(selected?.socket ?? null, message);
+  setOverrideCall(selected?.socket ?? null, message, overrideRevision);
 }
 
 function updateSocketSelection() {
@@ -425,6 +426,7 @@ function renderMessageRow(message, previous) {
     previous &&
     previous.message.replyKey === message.replyKey &&
     previous.message.responseOverridden === message.responseOverridden &&
+    previous.message.originalResultBody === message.originalResultBody &&
     previous.message.overridden === message.overridden &&
     previous.message.overridePending === message.overridePending &&
     previous.message.type === message.type &&
@@ -659,8 +661,14 @@ async function refreshCapture() {
       if (revision !== captureRevision || clearing) return;
       if (!Array.isArray(response?.sockets))
         throw new Error("Missing socket list");
+      const overrides = overrideStatus?.overrides ?? [];
+      overrideRevision = JSON.stringify(
+        overrides.flatMap(({ token, revision }) =>
+          token ? [[token, revision]] : [],
+        ),
+      );
       renderSockets(response.sockets, true);
-      renderOverrides(overrideStatus?.overrides ?? []);
+      renderOverrides(overrides);
     }
     if (readMessages || selectedSocketKey !== previousSocketKey)
       await refreshSelectedSocket();
@@ -707,6 +715,7 @@ function resetCapture() {
   captureRevision += 1;
   detailRequest += 1;
   closedHistory.open = false;
+  overrideRevision = "";
   renderSockets([]);
   renderOverrides([]);
   setCaptureStatus("");

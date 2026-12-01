@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { analyzeMessages } from "../src/devtools/panel-messages.js";
+import { FrameHistory } from "../src/capture/capture-history.js";
 
 let workerId = 0;
 
@@ -310,6 +311,37 @@ test("keeps the latest 1,000 frames of each type per socket in capture order", a
   const fresh = capture([36, 17, 1002, {}]);
   assert.deepEqual(detail().messages, [fresh]);
   assert.equal(detail().messageCount, 1);
+});
+
+test("keeps delivered response history when older original bodies are evicted", () => {
+  const addOverriddenResults = (history, count, originalResultBody) => {
+    for (let messageId = 1; messageId <= count; messageId++) {
+      history.add({
+        socketId: 1,
+        messageId,
+        parsed: [50, messageId, {}, ["delivered"]],
+        overridden: true,
+        originalResultBody,
+      });
+    }
+  };
+  const byCount = new FrameHistory();
+  addOverriddenResults(byCount, 129, '[["server"]]');
+  assert.equal(byCount.size, 129);
+  assert.deepEqual(byCount.toArray()[0], {
+    socketId: 1,
+    messageId: 1,
+    parsed: [50, 1, {}, ["delivered"]],
+    overridden: true,
+  });
+  assert.equal(byCount.toArray()[1].originalResultBody, '[["server"]]');
+
+  const bySize = new FrameHistory();
+  const largeBody = JSON.stringify([["x".repeat(1_048_570)]]);
+  addOverriddenResults(bySize, 9, largeBody);
+  assert.equal(bySize.size, 9);
+  assert.equal(bySize.toArray()[0].originalResultBody, undefined);
+  assert.equal(bySize.toArray()[1].originalResultBody, largeBody);
 });
 
 test("shares one capped fallback for unknown type codes and classifies legacy JSON", async () => {

@@ -185,24 +185,32 @@ function readSnapshotRule(value) {
     !isRecord(value) ||
     typeof value.token !== "string" ||
     !UUID.test(value.token) ||
-    !validRule(value, value.token)
+    !validRule(value, value.token) ||
+    !isValidOverrideBody(value.resultBody)
   )
     return null;
+  return copyRule(value);
+}
+
+/** @param {unknown} source @returns {source is string} */
+export function isValidOverrideBody(source) {
+  if (typeof source !== "string" || source.length > MAX_BODY_CHARACTERS)
+    return false;
   try {
-    const body = JSON.parse(value.resultBody);
+    const body = JSON.parse(source);
     if (
       !Array.isArray(body) ||
       body.length > 2 ||
       (body.length >= 1 && !Array.isArray(body[0])) ||
       (body.length === 2 && !isRecord(body[1]))
     )
-      return null;
-    JSON.stringify(body);
+      return false;
+    JSON.stringify([50, 0, {}, ...body]);
     structuredClone(body);
+    return true;
   } catch {
-    return null;
+    return false;
   }
-  return copyRule(value);
 }
 
 /** @param {unknown} value @param {number} tabId @param {number} navigation */
@@ -259,7 +267,7 @@ export function describeOverrideStatus(pending, ready, sockets) {
     endpoint,
     procedure,
     topic,
-    ...(persistent ? { token: rule.token } : {}),
+    ...(persistent ? { token: rule.token, revision: persistent.revision } : {}),
   };
   if (persistent?.enabled === false) return { ...target, state: "disabled" };
   if (ready?.token !== rule.token || ready.documentId !== owner.documentId)
@@ -456,13 +464,32 @@ export class ReloadOverrides {
 
   /** @param {number} tabId @param {string} token @param {boolean} enabled */
   setEnabled(tabId, token, enabled) {
+    return this.#updatePersistent(tabId, token, { enabled });
+  }
+
+  /** @param {number} tabId @param {string} token @param {string} resultBody */
+  setResultBody(tabId, token, resultBody) {
+    return isValidOverrideBody(resultBody)
+      ? this.#updatePersistent(tabId, token, { resultBody })
+      : null;
+  }
+
+  /** @param {number} tabId @param {string} token @param {{enabled?: boolean, resultBody?: string}} change */
+  #updatePersistent(tabId, token, change) {
     const tab = this.#tabs.get(tabId);
     const pending = this.inspect(tabId, token);
     if (!tab || !pending?.rule.persistent) return null;
     const { persistent } = pending.rule;
-    if (persistent.enabled === enabled) return pending;
+    const enabled = change.enabled ?? persistent.enabled;
+    const resultBody = change.resultBody ?? pending.rule.resultBody;
+    if (
+      persistent.enabled === enabled &&
+      pending.rule.resultBody === resultBody
+    )
+      return pending;
     const rule = {
       ...pending.rule,
+      resultBody,
       persistent: { enabled, revision: persistent.revision + 1 },
     };
     const next = { ...pending, rule };

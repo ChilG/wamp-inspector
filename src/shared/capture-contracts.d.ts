@@ -17,6 +17,7 @@ export interface CapturedFrame extends FramePayload {
   direction?: "sent" | "received";
   url?: string;
   overridden?: boolean;
+  originalResultBody?: string;
 }
 
 export type SocketState =
@@ -90,6 +91,12 @@ export type CaptureRequest =
       token: string;
       enabled: boolean;
     }
+  | {
+      type: "update-response-override";
+      tabId: number;
+      token: string;
+      resultBody: string;
+    }
   | { type: "delete-response-override"; tabId: number; token: string }
   | {
       type: "get-socket-detail";
@@ -129,6 +136,7 @@ export interface PendingOverrideStatus {
   state: "saved" | "waiting-socket" | "waiting-call" | "disabled";
   /** Present for persistent overrides that can be toggled or deleted in the panel. */
   token?: string;
+  revision?: number;
   endpoint: string;
   procedure: string;
   topic: string | null;
@@ -139,11 +147,13 @@ export interface CaptureResponses {
   "get-response-override-status": { overrides: PendingOverrideStatus[] };
   "set-response-override-enabled": { ok: boolean };
   "delete-response-override": { ok: boolean };
+  "update-response-override": { ok: boolean };
   "get-socket-detail": { socket: SocketDetail | null };
   "clear-messages": { ok: boolean };
   "arm-response-override": { ok: boolean };
   "get-saved-response-override": {
     saved: { resultBody: string | null } | null;
+    rule?: { token: string; resultBody: string };
   };
 }
 

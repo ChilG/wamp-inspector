@@ -14,6 +14,7 @@ import {
 import { StoredReloadOverrides } from "./reload-override-storage.js";
 import {
   OverrideReadiness,
+  isValidOverrideBody,
   readOverrideDocument,
   refreshOverrideDocument,
   ReloadOverrides,
@@ -252,17 +253,19 @@ async function markOverrideReady(scope, token, ready = true, revision) {
   return accepted;
 }
 
-/** @param {number} tabId @param {string} token @param {boolean} enabled */
-function setOverrideEnabled(tabId, token, enabled) {
+/** @param {number} tabId @param {string} token @param {{enabled: boolean} | {resultBody: string}} change */
+function updatePersistentOverride(tabId, token, change) {
   return runOverrideEdit(tabId, async () => {
-    const pending = await reloadOverrides.setEnabled(tabId, token, enabled);
-    if (!pending) return { ok: false };
+    const pending = await ("enabled" in change
+      ? reloadOverrides.setEnabled(tabId, token, change.enabled)
+      : reloadOverrides.setResultBody(tabId, token, change.resultBody));
+    if (!pending?.rule.persistent) return { ok: false };
     if (await syncPersistentOverride(pending))
       await markOverrideReady(
         pending.owner,
         token,
-        enabled,
-        pending.rule.persistent?.revision,
+        pending.rule.persistent.enabled,
+        pending.rule.persistent.revision,
       );
     queueCaptureUpdate(tabId, { connections: true });
     return { ok: true };
@@ -294,29 +297,43 @@ async function getResponseOverrideStatus(tabId) {
 }
 
 /** @param {CapturedFrame[]} frames @param {number} callMessageId @param {number} resultMessageId */
-function hasCapturedResponse(frames, callMessageId, resultMessageId) {
+function readCapturedOverrideCall(frames, callMessageId, resultMessageId) {
   const call = frames.find((frame) => frame.messageId === callMessageId);
   const result = frames.find((frame) => frame.messageId === resultMessageId);
   if (
     call?.direction !== "sent" ||
     result?.direction !== "received" ||
-    result.overridden
+    (result.overridden && !isValidOverrideBody(result.originalResultBody))
   )
-    return false;
+    return null;
 
   const request = readWampFrame(call).payload.value;
   const response = readWampFrame(result).payload.value;
-  if (!Array.isArray(request) || !Array.isArray(response)) return false;
+  if (!Array.isArray(request) || !Array.isArray(response)) return null;
+  const procedure = request[3];
   const details = response[2];
-  return (
-    request[0] === 48 &&
-    response[0] === 50 &&
-    request[1] === response[1] &&
-    !!details &&
-    typeof details === "object" &&
-    !Array.isArray(details) &&
-    details.progress !== true
-  );
+  if (
+    request[0] !== 48 ||
+    typeof procedure !== "string" ||
+    !procedure ||
+    response[0] !== 50 ||
+    request[1] !== response[1] ||
+    !details ||
+    typeof details !== "object" ||
+    Array.isArray(details) ||
+    details.progress === true
+  )
+    return null;
+
+  const keywords = request[5];
+  const topic =
+    keywords && typeof keywords === "object" && !Array.isArray(keywords)
+      ? keywords.topic
+      : null;
+  return {
+    procedure,
+    topic: typeof topic === "string" && topic.trim() ? topic : null,
+  };
 }
 
 /** @param {ArmResponseOverrideRequest | GetSavedResponseOverrideRequest} request @param {chrome.runtime.MessageSender} sender */
@@ -372,21 +389,40 @@ function isOverridePanel(sender, tabId) {
   );
 }
 
-/** @param {GetSavedResponseOverrideRequest} request @param {chrome.runtime.MessageSender} sender @returns {CaptureResponses["get-saved-response-override"]} */
-function getSavedResponseOverride(request, sender) {
+/** @param {GetSavedResponseOverrideRequest} request @param {chrome.runtime.MessageSender} sender @returns {Promise<CaptureResponses["get-saved-response-override"]>} */
+async function getSavedResponseOverride(request, sender) {
   const target = findOverrideSource(request, sender);
-  const resultBody = target?.socket.savedOverrides.get(target.sourceKey);
-  if (
-    !target ||
-    resultBody === undefined ||
-    !hasCapturedResponse(
-      target.socket.history.toArray(),
-      request.callMessageId,
-      request.resultMessageId,
-    )
-  )
-    return { saved: null };
-  return { saved: { resultBody } };
+  if (!target) return { saved: null };
+  const { socket, sourceKey } = target;
+  const call = readCapturedOverrideCall(
+    socket.history.toArray(),
+    request.callMessageId,
+    request.resultMessageId,
+  );
+  if (!call) return { saved: null };
+
+  const resultBody = socket.savedOverrides.get(sourceKey);
+  const saved = resultBody === undefined ? null : { resultBody };
+  if (!socket.reloadDocument) return { saved };
+  const existing = (await reloadOverrides.list(request.tabId)).find(
+    ({ rule, owner }) =>
+      rule.persistent &&
+      owner.documentId === request.documentId &&
+      owner.frameId === request.frameId &&
+      rule.procedure === call.procedure &&
+      rule.topic === call.topic,
+  );
+  return {
+    saved,
+    ...(existing
+      ? {
+          rule: {
+            token: existing.rule.token,
+            resultBody: existing.rule.resultBody,
+          },
+        }
+      : {}),
+  };
 }
 
 /** @param {ArmResponseOverrideRequest} request @param {chrome.runtime.MessageSender} sender */
@@ -402,7 +438,7 @@ async function armResponseOverride(request, sender) {
     (resultBody !== undefined &&
       (typeof resultBody !== "string" ||
         resultBody.length > MAX_OVERRIDE_BODY_CHARACTERS)) ||
-    !hasCapturedResponse(
+    !readCapturedOverrideCall(
       target.socket.history.toArray(),
       callMessageId,
       resultMessageId,
@@ -476,7 +512,7 @@ async function applyResponseOverride(request, target) {
     }
     throw error;
   }
-  if (finishSave(ok)) {
+  if (finishSave(ok) && !persistent) {
     const socketStore = socketsByTab.get(tabId);
     const latest = socketStore?.get(socketKey);
     if (
@@ -523,8 +559,10 @@ chrome.runtime.onMessage.addListener(
     }
 
     if (message?.type === "get-saved-response-override") {
-      sendResponse(getSavedResponseOverride(message, sender));
-      return false;
+      getSavedResponseOverride(message, sender).then(sendResponse, () =>
+        sendResponse({ saved: null }),
+      );
+      return true;
     }
 
     if (message?.type === "get-response-override-status") {
@@ -548,8 +586,27 @@ chrome.runtime.onMessage.addListener(
         sendResponse({ ok: false });
         return false;
       }
-      setOverrideEnabled(tabId, token, enabled).then(sendResponse, () =>
-        sendResponse({ ok: false }),
+      updatePersistentOverride(tabId, token, { enabled }).then(
+        sendResponse,
+        () => sendResponse({ ok: false }),
+      );
+      return true;
+    }
+
+    if (message?.type === "update-response-override") {
+      const { tabId, token, resultBody } = message;
+      if (
+        !isOverridePanel(sender, tabId) ||
+        typeof token !== "string" ||
+        typeof resultBody !== "string" ||
+        resultBody.length > MAX_OVERRIDE_BODY_CHARACTERS
+      ) {
+        sendResponse({ ok: false });
+        return false;
+      }
+      updatePersistentOverride(tabId, token, { resultBody }).then(
+        sendResponse,
+        () => sendResponse({ ok: false }),
       );
       return true;
     }

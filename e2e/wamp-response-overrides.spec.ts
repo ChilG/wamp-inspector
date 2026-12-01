@@ -988,3 +988,97 @@ test("finds a reply from main search and manages multiple overrides independentl
       .toBe(true);
   });
 });
+
+test("edits and recreates a persistent override from the same overridden CALL", async () => {
+  await withInspector(async ({ app, inspect }) => {
+    const enabledEdit = [["updated while enabled"], { value: 2 }];
+    const disabledEdit = [["updated while disabled"], { value: 3 }];
+    const reply = app.getByRole("log", { name: "Reply frame" });
+    const click = (selector: string) =>
+      inspect(
+        `document.querySelector(${JSON.stringify(selector)}).click()`,
+        true,
+      );
+
+    async function editFromHistoricalCall(body: unknown[], label: string) {
+      await openCallReply(inspect, 2);
+      const opener = "document.querySelector('#response-override-open')";
+      await expect
+        .poll(() =>
+          inspect(
+            `${opener}.checkVisibility() && !${opener}.disabled && ${opener}.textContent.trim()`,
+          ),
+        )
+        .toBe(label);
+      await click("#response-override-open");
+      await expect
+        .poll(() =>
+          inspect(
+            "JSON.parse(document.querySelector('#response-override-body').value)",
+          ),
+        )
+        .toEqual(body);
+    }
+
+    async function expectBody(id: number, body: unknown[]) {
+      await expect(reply).toHaveText(
+        JSON.stringify([50, id, { sequence: id }, ...body]),
+      );
+    }
+
+    await sendCall(app, 1);
+    await openOverrideEditor(inspect);
+    await fillOverrideEditor(inspect, JSON.stringify(editedBody));
+    await click("#response-override-enable");
+    await expectToggle(inspect, selectedTopic, true);
+
+    await sendCall(app, 2);
+    await expectBody(2, editedBody);
+    await expectOverrideBadge(inspect, 2, "Overridden");
+    await editFromHistoricalCall(editedBody, "Edit override");
+    await fillOverrideEditor(inspect, JSON.stringify(enabledEdit));
+    await expect
+      .poll(() =>
+        inspect(
+          "document.querySelector('#response-override-enable').textContent.trim()",
+        ),
+      )
+      .toBe("Save changes");
+    await click("#response-override-enable");
+    await expectPreview(inspect, true);
+    await sendCall(app, 3);
+    await expectBody(3, enabledEdit);
+
+    await toggleOverride(inspect, selectedTopic);
+    await expectToggle(inspect, selectedTopic, false);
+    await editFromHistoricalCall(enabledEdit, "Edit override");
+    await fillOverrideEditor(inspect, JSON.stringify(disabledEdit));
+    await click("#response-override-enable");
+    await expectPreview(inspect, true);
+    await expectToggle(inspect, selectedTopic, false);
+    await sendCall(app, 4);
+    await expectBody(4, wireResult(4).slice(3));
+
+    await toggleOverride(inspect, selectedTopic);
+    await expectToggle(inspect, selectedTopic, true);
+    await sendCall(app, 5);
+    await expectBody(5, disabledEdit);
+
+    await inspect(
+      `(${overrideRow(selectedTopic)}).querySelector('.persistent-override-delete').click()`,
+      true,
+    );
+    await expect
+      .poll(() => inspect(`Boolean(${overrideRow(selectedTopic)})`))
+      .toBe(false);
+    await expectOverrideBadge(inspect, 2, "Overridden");
+    await expect
+      .poll(() => readOpenReply(inspect))
+      .toEqual([50, 2, { sequence: 2 }, ...editedBody]);
+    await editFromHistoricalCall(wireResult(2).slice(3), "Override response");
+    await click("#response-override-enable");
+    await expectToggle(inspect, selectedTopic, true);
+    await sendCall(app, 6);
+    await expectBody(6, wireResult(2).slice(3));
+  });
+});

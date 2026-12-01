@@ -4,6 +4,7 @@ const RELOAD_RETRY_DELAYS = [5, 10, 20, 40, 80, 160];
 const RELOAD_LOOKUP_BUDGET_MS = 350;
 let reportedForwardingError = false;
 let overrideChannel = null;
+const overriddenResults = new Map();
 
 // The isolated script starts first in the manifest and retains the hook's
 // detached channel before page scripts can register listeners.
@@ -25,6 +26,10 @@ document.addEventListener(
       "wamp-inspector:reload-detached",
       forwardReloadDetached,
     );
+    channel.addEventListener(
+      "wamp-inspector:overridden-result",
+      receiveOverriddenResult,
+    );
     void restoreReloadOverride(channel);
   },
   { once: true },
@@ -39,10 +44,24 @@ function forwardInspectorMessage(event) {
     (data.type === "ws-event" && data.payload?.eventType === "override-state")
   )
     return;
-  return forwardRuntimeMessage({
-    type: data.type,
-    payload: data.payload,
-  });
+  const { type, payload } = data;
+  if (type !== "ws-message" || !payload)
+    return forwardRuntimeMessage({ type, payload });
+
+  const { originalResultBody: _original, ...frame } = payload;
+  if (frame.overridden !== true)
+    return forwardRuntimeMessage({ type, payload: frame });
+
+  const result = overriddenResults.get(frame.messageId);
+  if (
+    frame.direction !== "received" ||
+    !result ||
+    result.socketId !== frame.socketId ||
+    result.rawText !== frame.rawText
+  )
+    return;
+  overriddenResults.delete(frame.messageId);
+  return forwardRuntimeMessage({ type, payload: result });
 }
 
 function parseDetail(event) {
@@ -52,6 +71,41 @@ function parseDetail(event) {
   } catch {
     return null;
   }
+}
+
+function receiveOverriddenResult(event) {
+  const result = parseDetail(event);
+  if (!result) return;
+  const { socketId, messageId, timestamp, url, rawText, originalResultBody } =
+    result;
+  if (
+    !Number.isSafeInteger(socketId) ||
+    socketId < 1 ||
+    !Number.isSafeInteger(messageId) ||
+    messageId < 1 ||
+    typeof timestamp !== "string" ||
+    typeof url !== "string" ||
+    typeof rawText !== "string" ||
+    (originalResultBody !== null &&
+      (typeof originalResultBody !== "string" ||
+        originalResultBody.length > MAX_OVERRIDE_BODY_CHARACTERS))
+  )
+    return;
+
+  // Delay forwarding until the window message so CALL and RESULT keep their order.
+  overriddenResults.set(messageId, {
+    socketId,
+    messageId,
+    timestamp,
+    url,
+    rawText,
+    direction: "received",
+    format: "text",
+    overridden: true,
+    ...(originalResultBody === null ? {} : { originalResultBody }),
+  });
+  if (overriddenResults.size > 128)
+    overriddenResults.delete(overriddenResults.keys().next().value);
 }
 
 function forwardOverrideState(event) {
@@ -178,6 +232,11 @@ function stopForwarding() {
     "wamp-inspector:reload-detached",
     forwardReloadDetached,
   );
+  overrideChannel?.removeEventListener(
+    "wamp-inspector:overridden-result",
+    receiveOverriddenResult,
+  );
+  overriddenResults.clear();
   overrideChannel = null;
 }
 
