@@ -95,7 +95,7 @@ test("moves the highlight when inserting a mock preview changes the match sectio
   };
   const scroll = { children: [{}, request, response] };
   const search = new PayloadSearch(
-    { querySelector: (selector) => elements[selector] },
+    control({ querySelector: (selector) => elements[selector] }),
     scroll,
     () => {},
   );
@@ -124,11 +124,10 @@ test("Find switches between the preview and editable draft without losing the qu
     "#previous-payload-match": control(),
     "#next-payload-match": next,
   };
-  const search = new PayloadSearch(
-    { querySelector: (selector) => elements[selector] },
-    { children: [] },
-    () => {},
-  );
+  const inspector = control({
+    querySelector: (selector) => elements[selector],
+  });
+  const search = new PayloadSearch(inspector, { children: [] }, () => {});
   const editor = control({
     value: "needle\n".repeat(10),
     clientHeight: 48,
@@ -160,13 +159,28 @@ test("Find switches between the preview and editable draft without losing the qu
       this.selectionEnd = end;
     },
   });
+  function pressFind(target) {
+    const event = Object.assign(new Event("keydown", { cancelable: true }), {
+      key: "f",
+      metaKey: true,
+      ctrlKey: false,
+    });
+    Object.defineProperty(event, "target", { value: target });
+    inspector.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
 
+  assert.equal(pressFind(input), false);
+  assert.equal(bar.hidden, true);
   search.setOpen(true);
   input.value = "needle";
   search.setPayloads(json({ needle: true }));
   assert.equal(status.textContent, "1 / 1");
 
   search.setEditor(editor);
+  assert.equal(pressFind(next), false);
+  assert.equal(pressFind(editor), true);
+  assert.equal(input.focused, true);
   assert.equal(input.value, "needle");
   assert.equal(input.placeholder, "Find in mock JSON");
   assert.equal(status.textContent, "1 / 10");
