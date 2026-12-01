@@ -128,6 +128,7 @@ test("Find switches between the preview and editable draft without losing the qu
     querySelector: (selector) => elements[selector],
   });
   const search = new PayloadSearch(inspector, { children: [] }, () => {});
+  const editorStyles = new Map();
   const editor = control({
     value: "needle\n".repeat(10),
     clientHeight: 48,
@@ -135,6 +136,10 @@ test("Find switches between the preview and editable draft without losing the qu
     clientWidth: 60,
     scrollTop: 0,
     scrollLeft: 0,
+    style: {
+      setProperty: (name, value) => editorStyles.set(name, value),
+      removeProperty: (name) => editorStyles.delete(name),
+    },
     ownerDocument: {
       defaultView: {
         getComputedStyle: () => ({
@@ -187,6 +192,10 @@ test("Find switches between the preview and editable draft without losing the qu
   assert.equal(editor.selectionStart, 0);
   assert.equal(editor.selectionEnd, 6);
   assert.equal(editor.focused, undefined);
+  assert.equal(
+    editorStyles.get("--editor-match-background"),
+    "0px 0px / 48px 16px",
+  );
   search.move(-1);
   assert.equal(status.textContent, "10 / 10");
   assert.equal(editor.selectionStart, 63);
@@ -197,6 +206,7 @@ test("Find switches between the preview and editable draft without losing the qu
   editor.value = "new needle";
   editor.setSelectionRange(3, 3);
   editor.dispatchEvent(new Event("input"));
+  assert.equal(editorStyles.has("--editor-match-background"), false);
   search.setPayloads(json({ updated: "needle" }));
   t.mock.timers.tick(100);
   assert.equal(status.textContent, "1 / 1");
@@ -215,6 +225,7 @@ test("Find switches between the preview and editable draft without losing the qu
   assert.ok(editor.scrollLeft > 600);
 
   search.setEditor(null);
+  assert.equal(editorStyles.has("--editor-match-background"), false);
   assert.equal(input.value, "needle");
   assert.equal(input.placeholder, "Find key or value");
   assert.equal(status.textContent, "1 / 1");

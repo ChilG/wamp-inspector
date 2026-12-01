@@ -1,5 +1,22 @@
 import { dismissPopover } from "./panel-action-popover.js";
 
+export function consumeFindShortcut(event) {
+  if (
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.altKey ||
+    event.shiftKey ||
+    event.metaKey === event.ctrlKey ||
+    event.key.toLowerCase() !== "f"
+  )
+    return false;
+
+  event.preventDefault();
+  // Keep DevTools from forwarding the shortcut to its own Find dialog.
+  event.stopPropagation();
+  return true;
+}
+
 function indexMessageRow({ item, message }) {
   const {
     type,
@@ -128,10 +145,7 @@ export class MessageSearch {
       this.form.reset();
       this.apply();
     });
-    this.showButton.addEventListener("click", () => {
-      this.setSearchOpen(true);
-      this.input.focus();
-    });
+    this.showButton.addEventListener("click", () => this.open());
     this.hideButton.addEventListener("click", () => {
       this.setSearchOpen(false);
       this.showButton.focus();
@@ -161,6 +175,11 @@ export class MessageSearch {
   setSearchOpen(open) {
     this.bar.toggleAttribute("data-search-open", open);
     this.showButton.setAttribute("aria-expanded", String(open));
+  }
+
+  open() {
+    this.setSearchOpen(true);
+    this.input.focus({ preventScroll: true });
   }
 
   focus() {

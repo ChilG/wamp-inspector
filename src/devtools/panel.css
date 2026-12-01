@@ -870,6 +870,12 @@ summary::-webkit-details-marker {
   font: 11px/17px var(--mono);
   tab-size: 2;
 }
+#response-override-body:not(:focus) {
+  /* Chrome paints the textarea selection only while it has focus. */
+  background: linear-gradient(var(--selection), var(--selection))
+    var(--editor-match-background, 0 0 / 0 0) no-repeat local padding-box
+    var(--canvas);
+}
 #response-override-error {
   color: var(--red);
   overflow-wrap: anywhere;

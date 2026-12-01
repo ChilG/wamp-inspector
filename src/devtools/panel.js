@@ -1,5 +1,9 @@
 import { analyzeMessages } from "./panel-messages.js";
-import { MessageSearch, syncChildren } from "./panel-search.js";
+import {
+  consumeFindShortcut,
+  MessageSearch,
+  syncChildren,
+} from "./panel-search.js";
 import { createJsonPreview } from "./panel-json-preview.js";
 import { PayloadSearch } from "./panel-payload-search.js";
 import { PayloadPanelResize } from "./panel-resize.js";
@@ -131,6 +135,12 @@ let clearing = false;
 let pageUrlKnown = false;
 
 const messageSearch = new MessageSearch();
+document.body.addEventListener("keydown", (event) => {
+  if (inspector.hasAttribute("data-editing") || !consumeFindShortcut(event))
+    return;
+  if (inspector.hidden) messageSearch.open();
+  else payloadSearch.open();
+});
 const payloadColumns = new PayloadColumns(stream, columnResize, () => {
   for (const { item, message } of rowViews.values())
     payloadColumns.renderCells(item, message);
