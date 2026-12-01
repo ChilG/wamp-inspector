@@ -40,10 +40,22 @@
             </div>
           </dl>
         </section>
-        <p>Open DevTools and select the <strong>WAMP Inspector</strong> tab.</p>
+        <section
+          id="connection-section"
+          aria-labelledby="connections-heading"
+          hidden
+        >
+          <h2 id="connections-heading">Connections</h2>
+          <p id="connection-help">
+            Select a connection to open Inspector in a new tab.
+          </p>
+          <ul id="connection-list" aria-describedby="connection-help"></ul>
+          <p id="open-error" role="status" hidden></p>
+        </section>
       </div>
       <footer class="popup-help">
-        Missing the tab? Reload the extension and reopen DevTools.
+        In DevTools, select <strong>WAMP Inspector</strong> from the tab bar or
+        its overflow menu.
       </footer>
     </main>
     <script src="popup.js"></script>

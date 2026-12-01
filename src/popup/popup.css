@@ -36,11 +36,6 @@ h1 {
   color: var(--muted);
 }
 
-.popup-content strong {
-  color: var(--text);
-  font-weight: 650;
-}
-
 .tab-check {
   min-width: 0;
   border: 1px solid var(--line);
@@ -168,6 +163,61 @@ button:focus-visible {
   margin: 0;
   color: var(--text);
   font: 11px/1.4 var(--mono);
+}
+
+#connection-section {
+  min-width: 0;
+}
+
+#connection-help {
+  margin: 3px 0 6px;
+}
+
+#connection-list {
+  display: grid;
+  gap: 4px;
+  max-height: 195px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#connection-list li {
+  min-width: 0;
+}
+
+#connection-list button {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 5px 8px;
+  text-align: start;
+}
+
+#connection-list button:focus-visible {
+  outline-offset: -2px;
+}
+
+.connection-endpoint,
+.connection-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connection-endpoint {
+  font-family: var(--mono);
+}
+
+.connection-meta {
+  color: var(--muted);
+}
+
+#open-error {
+  margin-top: 6px;
+  color: var(--red);
 }
 
 .popup-help {

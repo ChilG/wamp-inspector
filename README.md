@@ -16,7 +16,7 @@ The extension runs directly from the repository with no build step. After editin
 
 ## Inspect traffic
 
-- Select an open or closed connection to view its capture. The toolbar popup summarizes WAMP activity on the current tab.
+- Open the toolbar popup and select a connection to view its live capture in a new WAMP Inspector tab. In DevTools, select an open or closed connection in the WAMP Inspector panel.
 - Search by topic, procedure, request ID, or any text in captured request and response payloads. Use `#ID` for an exact request ID and **Filters** to narrow by message type, response status, or latency.
 - Select a message to inspect its payload. Use **Find** in JSON Preview to search keys and values within the selected Request and Response, including collapsed branches.
 - Enable **Topic** from **Columns**, or click a key in JSON Preview to add that field as a custom column. Drag a column divider to resize it.
