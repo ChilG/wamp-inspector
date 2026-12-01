@@ -80,11 +80,15 @@ function fixture(t, manifestOverrides = {}) {
   }
 
   return {
+    root,
     manifest,
     manifestPath,
     manifestSource,
     build(...args) {
       return run("bash", ["scripts/package-extension.sh", ...args]);
+    },
+    buildDev() {
+      return run("npm", ["run", "--silent", "build:dev"]);
     },
     package(ref = tag) {
       const result = run("bash", [join(scripts, "package-artifact.sh")], {
@@ -141,6 +145,30 @@ test("preserves the default Chrome package used by existing local builds", (t) =
     JSON.parse(project.fromZip("wamp-inspector-0.1.1.zip", "manifest.json")),
     project.manifest,
   );
+});
+
+test("a dev build extracts its ZIP and refreshes the unpacked extension", (t) => {
+  const project = fixture(t);
+  const archive = "wamp-inspector-0.1.1.zip";
+  const unpacked = "wamp-inspector-dev";
+  const directory = join(project.root, "dist", unpacked);
+
+  const build = project.buildDev();
+  assert.equal(build.status, 0, build.stderr);
+  assert.match(build.stderr, /Unpacked extension: dist\/wamp-inspector-dev/);
+  assert.deepEqual(project.entries(), [archive, unpacked]);
+  for (const entry of ["manifest.json", "src/devtools/devtools.js"]) {
+    assert.equal(
+      readFileSync(join(directory, entry), "utf8"),
+      project.fromZip(archive, entry),
+    );
+  }
+
+  const staleFile = join(directory, "stale.js");
+  writeFileSync(staleFile, "");
+  const rebuild = project.buildDev();
+  assert.equal(rebuild.status, 0, rebuild.stderr);
+  assert.equal(existsSync(staleFile), false);
 });
 
 test("packages both browsers from the same source and exposes each ZIP to Actions", (t) => {

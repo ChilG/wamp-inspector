@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "bash scripts/package-extension.sh",
+    "build:dev": "bash scripts/package-extension.sh --unpack",
     "format": "prettier . --write",
     "format:check": "prettier . --check",
     "test": "node --test",

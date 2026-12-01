@@ -9,6 +9,12 @@ if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+){0,3}$ ]]; then
   exit 1
 fi
 
+unpack=false
+if [[ "${1:-}" == --unpack ]]; then
+  unpack=true
+  shift
+fi
+
 browser="${1:-}"
 case "$browser" in
   "") suffix="" ;;
@@ -51,5 +57,12 @@ NODE
 fi
 
 unzip -tq "$temporary/$filename" >&2
+if [[ "$unpack" == true ]]; then
+  directory="wamp-inspector-dev${suffix}"
+  unzip -q "$temporary/$filename" -d "$temporary/$directory"
+  rm -rf -- "dist/$directory"
+  mv -- "$temporary/$directory" dist/
+  printf 'Unpacked extension: %s\n' "dist/$directory" >&2
+fi
 mv -f -- "$temporary/$filename" "$archive"
 printf '%s\n' "$archive"
