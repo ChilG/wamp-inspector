@@ -5,7 +5,7 @@ const OPENERS = new Set(["[", "{"]);
 const CLOSERS = new Set(["]", "}"]);
 
 /** @param {string} source */
-export function formatMockJson(source) {
+export function formatOverrideJson(source) {
   if (source.length > MAX_EDITED_BODY)
     return {
       error: "Edited JSON must be 1,048,576 characters or less.",

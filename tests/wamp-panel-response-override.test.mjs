@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { analyzeMessages } from "../src/devtools/panel-messages.js";
-import { bindMockResponse } from "../src/devtools/panel-mock-response.js";
+import { bindResponseOverride } from "../src/devtools/panel-response-override.js";
 
 const socket = {
   id: 3,
@@ -50,7 +50,7 @@ function setup(arm = async () => ({ ok: true })) {
   const editing = [];
   const previews = [];
   const savedByCapture = new Map();
-  const setCall = bindMockResponse(
+  const setCall = bindResponseOverride(
     {
       opener,
       status,
@@ -70,7 +70,7 @@ function setup(arm = async () => ({ ok: true })) {
         request.callMessageId,
         request.resultMessageId,
       ]);
-      if (request.type === "get-mock-response")
+      if (request.type === "get-saved-response-override")
         return { saved: savedByCapture.get(key) ?? null };
       requests.push(request);
       const reply = await arm();
@@ -118,7 +118,7 @@ test("arms the captured result in its original connection and frame", async () =
   await setImmediate();
   assert.deepEqual(ui.requests, [
     {
-      type: "arm-mock-response",
+      type: "arm-response-override",
       tabId: 22,
       socketId: 3,
       frameId: 19,
@@ -130,8 +130,8 @@ test("arms the captured result in its original connection and frame", async () =
   assert.equal(ui.form.hidden, true);
   assert.deepEqual(ui.editing, [true, false]);
   assert.equal(ui.status.textContent, "");
-  ui.setCall(socket, { ...selectCall(), mockArmed: true });
-  assert.match(ui.status.textContent, /Next matching CALL/);
+  ui.setCall(socket, { ...selectCall(), overridePending: true });
+  assert.match(ui.status.textContent, /The next matching CALL/);
   ui.setCall(socket, selectCall());
   assert.equal(ui.status.textContent, "");
 });
@@ -159,7 +159,7 @@ test("previews applied JSON and restores it when revisiting and reapplying the s
   assert.equal(ui.requests.at(-1).resultBody, '[[], {"score": 9}]');
 });
 
-test("enables a persistent mock from the same edited RESULT preview", async () => {
+test("enables a persistent override from the same edited RESULT preview", async () => {
   const ui = setup();
   ui.setCall(socket, selectCall());
   await setImmediate();
@@ -226,7 +226,7 @@ test("requires a genuine, final captured RESULT and an open JSON WAMP connection
     assert.equal(ui.opener.hidden, true);
   }
   for (const reply of [
-    { ...frames[1], mocked: true },
+    { ...frames[1], overridden: true },
     { ...frames[1], messageId: undefined },
     { ...frames[1], parsed: [50, 7, { progress: true }, ["partial"]] },
     { ...frames[1], parsed: [8, 48, 7, {}, "wamp.error.canceled"] },

@@ -1,17 +1,17 @@
-import { ReloadMocks } from "./reload-mocks.js";
+import { ReloadOverrides } from "./reload-overrides.js";
 
-/** @typedef {Parameters<ReloadMocks["begin"]>[0]} MockDocument */
-/** @typedef {import("../shared/capture-contracts.js").ReloadMockRule} ReloadRule */
-/** @typedef {ReturnType<ReloadMocks["snapshot"]>} Snapshot */
+/** @typedef {Parameters<ReloadOverrides["begin"]>[0]} OverrideDocument */
+/** @typedef {import("../shared/capture-contracts.js").ReloadOverrideRule} ReloadRule */
+/** @typedef {ReturnType<ReloadOverrides["snapshot"]>} Snapshot */
 /** @typedef {Pick<chrome.storage.StorageArea, "get" | "set" | "remove">} SessionStorage */
 
 /** @param {number} tabId */
 function storageKey(tabId) {
-  return `wamp.pendingReloadMock.${tabId}`;
+  return `wamp.pendingReloadOverride.${tabId}`;
 }
 
-export class StoredReloadMocks {
-  #mocks = new ReloadMocks();
+export class StoredReloadOverrides {
+  #overrides = new ReloadOverrides();
   /** @type {SessionStorage} */
   #storage;
   /** @type {Map<number, Promise<void>>} */
@@ -26,10 +26,10 @@ export class StoredReloadMocks {
     this.#storage = storage;
   }
 
-  /** @param {MockDocument} scope */
+  /** @param {OverrideDocument} scope */
   async begin(scope) {
     const { result: attempt } = await this.#transition(scope.tabId, () =>
-      this.#mocks.begin(scope),
+      this.#overrides.begin(scope),
     );
     return {
       token: attempt.token,
@@ -43,15 +43,15 @@ export class StoredReloadMocks {
     };
   }
 
-  /** @param {MockDocument} scope */
+  /** @param {OverrideDocument} scope */
   async resume(scope) {
     return (await this.lookup(scope)).rules[0] ?? null;
   }
 
-  /** @param {MockDocument} scope */
+  /** @param {OverrideDocument} scope */
   async lookup(scope) {
     const { result, persisted } = await this.#transition(scope.tabId, () =>
-      this.#mocks.lookup(scope),
+      this.#overrides.lookup(scope),
     );
     return persisted ? result : { rules: [], retry: false };
   }
@@ -60,7 +60,7 @@ export class StoredReloadMocks {
   inspect(tabId, token) {
     return this.#enqueue(tabId, async () => {
       await this.#hydrate(tabId);
-      return this.#mocks.inspect(tabId, token);
+      return this.#overrides.inspect(tabId, token);
     });
   }
 
@@ -68,14 +68,14 @@ export class StoredReloadMocks {
   list(tabId) {
     return this.#enqueue(tabId, async () => {
       await this.#hydrate(tabId);
-      return this.#mocks.list(tabId);
+      return this.#overrides.list(tabId);
     });
   }
 
   /** @param {number} tabId @param {string} token @param {boolean} enabled */
   async setEnabled(tabId, token, enabled) {
     const { result } = await this.#transition(tabId, () =>
-      this.#mocks.setEnabled(tabId, token, enabled),
+      this.#overrides.setEnabled(tabId, token, enabled),
     );
     return result;
   }
@@ -84,32 +84,34 @@ export class StoredReloadMocks {
   async remove(tabId, token) {
     const { result } = await this.#transition(
       tabId,
-      () => this.#mocks.remove(tabId, token),
+      () => this.#overrides.remove(tabId, token),
       { requirePersistence: true },
     );
     return result;
   }
 
-  /** @param {MockDocument} scope @param {string} token */
+  /** @param {OverrideDocument} scope @param {string} token */
   async consume(scope, token) {
     const { result, persisted } = await this.#transition(
       scope.tabId,
-      () => this.#mocks.consume(scope, token),
+      () => this.#overrides.consume(scope, token),
       { discardWhenEmpty: true },
     );
     return result && persisted;
   }
 
-  /** @param {Parameters<ReloadMocks["updateRoute"]>[0]} change */
+  /** @param {Parameters<ReloadOverrides["updateRoute"]>[0]} change */
   async updateRoute(change) {
-    await this.#transition(change.tabId, () => this.#mocks.updateRoute(change));
+    await this.#transition(change.tabId, () =>
+      this.#overrides.updateRoute(change),
+    );
   }
 
   /** @param {number} tabId @param {string | undefined} url @param {string | undefined} transitionType @param {string} [documentId] */
   async navigate(tabId, url, transitionType, documentId) {
     await this.#transition(
       tabId,
-      () => this.#mocks.navigate(tabId, url, transitionType, documentId),
+      () => this.#overrides.navigate(tabId, url, transitionType, documentId),
       { discardWhenEmpty: url !== undefined },
     );
   }
@@ -119,12 +121,14 @@ export class StoredReloadMocks {
     return this.#transition(
       tabId,
       () => {
-        this.#mocks.clear(tabId, preservePersistent);
+        this.#overrides.clear(tabId, preservePersistent);
       },
       { discardWhenEmpty: true },
     ).then(({ persisted }) => {
       if (!persisted)
-        throw new Error("Could not clear pending mock from session storage.");
+        throw new Error(
+          "Could not clear pending override from session storage.",
+        );
       if (!preservePersistent && !this.#possiblyStored.has(tabId))
         this.#hydrated.delete(tabId);
     });
@@ -162,9 +166,9 @@ export class StoredReloadMocks {
   ) {
     return this.#enqueue(tabId, async () => {
       await this.#hydrate(tabId);
-      const before = this.#mocks.snapshot(tabId);
+      const before = this.#overrides.snapshot(tabId);
       const result = mutate();
-      const after = this.#mocks.snapshot(tabId);
+      const after = this.#overrides.snapshot(tabId);
       const changed =
         before?.entries !== after?.entries ||
         before?.pageUrl !== after?.pageUrl ||
@@ -178,11 +182,11 @@ export class StoredReloadMocks {
             ? await this.#persist(tabId, after, strictWrite)
             : true;
         if (requirePersistence && !persisted)
-          throw new Error("Could not delete mock from session storage.");
+          throw new Error("Could not delete override from session storage.");
         return { result, persisted };
       } catch (error) {
-        if (before) this.#mocks.hydrate(tabId, before);
-        else this.#mocks.clear(tabId);
+        if (before) this.#overrides.hydrate(tabId, before);
+        else this.#overrides.clear(tabId);
         throw error;
       }
     });
@@ -197,7 +201,8 @@ export class StoredReloadMocks {
       const items = await this.#storage.get(key);
       if (!Object.hasOwn(items, key)) return;
       this.#possiblyStored.add(tabId);
-      if (!this.#mocks.hydrate(tabId, items[key])) await this.#discard(tabId);
+      if (!this.#overrides.hydrate(tabId, items[key]))
+        await this.#discard(tabId);
     } catch {
       // A read failure must not leave an unknown old rule available for reuse.
       this.#possiblyStored.add(tabId);

@@ -16,7 +16,7 @@ export interface CapturedFrame extends FramePayload {
   timestamp?: string;
   direction?: "sent" | "received";
   url?: string;
-  mocked?: boolean;
+  overridden?: boolean;
 }
 
 export type SocketState =
@@ -37,7 +37,7 @@ export interface SocketSummary {
   updatedAt: string;
   messageCount: number;
   lastMessageAt: string;
-  mockSourceMessageId?: number | null;
+  overrideSourceMessageId?: number | null;
 }
 
 export interface SocketDetail extends Omit<SocketSummary, "lastMessageAt"> {
@@ -54,7 +54,7 @@ type SocketEvent = Pick<SocketSummary, "id"> &
       | "createdAt"
       | "eventType"
       | "extensions"
-      | "mockSourceMessageId"
+      | "overrideSourceMessageId"
       | "protocol"
       | "requestedProtocols"
       | "state"
@@ -62,20 +62,20 @@ type SocketEvent = Pick<SocketSummary, "id"> &
     >
   > & { readyState?: number };
 
-interface MockResponseSource {
+interface ResponseOverrideSource {
   socketId: number;
   callMessageId: number;
   resultMessageId: number;
 }
 
-interface MockResponseCapture {
+interface ResponseOverrideCapture {
   tabId: number;
   frameId: number;
   documentId: string;
 }
 
-export interface ArmMockResponseCommand extends MockResponseSource {
-  type: "arm-mock-response";
+export interface ArmResponseOverrideCommand extends ResponseOverrideSource {
+  type: "arm-response-override";
   /** JSON-encoded optional RESULT arguments and keyword arguments. */
   resultBody?: string;
   persistent?: true;
@@ -83,9 +83,14 @@ export interface ArmMockResponseCommand extends MockResponseSource {
 
 export type CaptureRequest =
   | { type: "get-sockets"; tabId: number }
-  | { type: "get-mock-status"; tabId: number }
-  | { type: "set-mock-enabled"; tabId: number; token: string; enabled: boolean }
-  | { type: "delete-mock"; tabId: number; token: string }
+  | { type: "get-response-override-status"; tabId: number }
+  | {
+      type: "set-response-override-enabled";
+      tabId: number;
+      token: string;
+      enabled: boolean;
+    }
+  | { type: "delete-response-override"; tabId: number; token: string }
   | {
       type: "get-socket-detail";
       tabId: number;
@@ -94,23 +99,24 @@ export type CaptureRequest =
       documentId?: string | null;
     }
   | { type: "clear-messages"; tabId: number }
-  | (ArmMockResponseCommand & MockResponseCapture)
-  | (MockResponseSource & MockResponseCapture & { type: "get-mock-response" });
+  | (ArmResponseOverrideCommand & ResponseOverrideCapture)
+  | (ResponseOverrideSource &
+      ResponseOverrideCapture & { type: "get-saved-response-override" });
 
 export type WorkerMessage =
   | CaptureRequest
-  | { type: "get-reload-mock" }
+  | { type: "get-reload-override" }
   | {
-      type: "mock-reload-readiness";
+      type: "override-reload-readiness";
       token: string;
       ready: boolean;
       revision?: number;
     }
-  | { type: "mock-reload-consumed"; token: string }
+  | { type: "override-reload-consumed"; token: string }
   | { type: "ws-event"; payload: SocketEvent }
   | { type: "ws-message"; payload: CapturedFrame };
 
-export interface ReloadMockRule {
+export interface ReloadOverrideRule {
   token: string;
   endpoint: string;
   procedure: string;
@@ -119,9 +125,9 @@ export interface ReloadMockRule {
   persistent?: { enabled: boolean; revision: number };
 }
 
-export interface PendingMockStatus {
+export interface PendingOverrideStatus {
   state: "saved" | "waiting-socket" | "waiting-call" | "disabled";
-  /** Present for persistent mocks that can be toggled or deleted in the panel. */
+  /** Present for persistent overrides that can be toggled or deleted in the panel. */
   token?: string;
   endpoint: string;
   procedure: string;
@@ -130,13 +136,15 @@ export interface PendingMockStatus {
 
 export interface CaptureResponses {
   "get-sockets": { sockets: SocketSummary[] };
-  "get-mock-status": { mocks: PendingMockStatus[] };
-  "set-mock-enabled": { ok: boolean };
-  "delete-mock": { ok: boolean };
+  "get-response-override-status": { overrides: PendingOverrideStatus[] };
+  "set-response-override-enabled": { ok: boolean };
+  "delete-response-override": { ok: boolean };
   "get-socket-detail": { socket: SocketDetail | null };
   "clear-messages": { ok: boolean };
-  "arm-mock-response": { ok: boolean };
-  "get-mock-response": { saved: { resultBody: string | null } | null };
+  "arm-response-override": { ok: boolean };
+  "get-saved-response-override": {
+    saved: { resultBody: string | null } | null;
+  };
 }
 
 export type CapturePortRequest =

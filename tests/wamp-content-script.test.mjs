@@ -31,7 +31,7 @@ function setup(
   const listeners = new Set();
   const warnings = [];
   const document = new EventTarget();
-  const mockChannel = new EventTarget();
+  const overrideChannel = new EventTarget();
   let receiveRuntimeMessage;
   const window = {
     addEventListener(_event, listener) {
@@ -46,7 +46,9 @@ function setup(
     runtime: {
       id: "test-extension",
       sendMessage: (message) =>
-        message.type === "get-reload-mock" ? lookup(message) : send(message),
+        message.type === "get-reload-override"
+          ? lookup(message)
+          : send(message),
       onMessage: {
         addListener(listener) {
           receiveRuntimeMessage = listener;
@@ -66,22 +68,22 @@ function setup(
     },
     { filename },
   );
-  const connect = new Event("wamp-inspector:mock-channel");
-  Object.defineProperty(connect, "relatedTarget", { value: mockChannel });
+  const connect = new Event("wamp-inspector:override-channel");
+  Object.defineProperty(connect, "relatedTarget", { value: overrideChannel });
   document.dispatchEvent(connect);
   return {
     chrome,
     listeners,
-    mockChannel,
+    overrideChannel,
     warnings,
     async deliver(message = data, source = window) {
       await Promise.all(
         [...listeners].map((listener) => listener({ data: message, source })),
       );
     },
-    deliverMockState(status) {
-      mockChannel.dispatchEvent(
-        new CustomEvent("wamp-inspector:mock-state", {
+    deliverOverrideState(status) {
+      overrideChannel.dispatchEvent(
+        new CustomEvent("wamp-inspector:override-state", {
           detail: JSON.stringify(status),
         }),
       );
@@ -96,20 +98,20 @@ function setup(
   };
 }
 
-test("requests the pending reload mock during channel handoff and restores it privately", async () => {
+test("requests the pending reload override during channel handoff and restores it privately", async () => {
   const requests = [];
   const restores = [];
   const bridge = setup(undefined, async (message) => {
     requests.push(structuredClone(message));
     return { rules: [reloadRule] };
   });
-  bridge.mockChannel.addEventListener(
-    "wamp-inspector:restore-mock",
+  bridge.overrideChannel.addEventListener(
+    "wamp-inspector:restore-override",
     (event) => {
       restores.push(JSON.parse(event.detail));
     },
   );
-  assert.deepEqual(requests, [{ type: "get-reload-mock" }]);
+  assert.deepEqual(requests, [{ type: "get-reload-override" }]);
   await setImmediate();
   assert.deepEqual(restores, [reloadRule]);
 });
@@ -131,8 +133,8 @@ test("restores the one-shot before all persistent rules and acknowledges each ac
     async (message) => messages.push(structuredClone(message)),
     async () => ({ rules: [enabled, reloadRule, disabled] }),
   );
-  bridge.mockChannel.addEventListener(
-    "wamp-inspector:restore-mock",
+  bridge.overrideChannel.addEventListener(
+    "wamp-inspector:restore-override",
     (event) => {
       restores.push(JSON.parse(event.detail));
       event.preventDefault();
@@ -141,15 +143,15 @@ test("restores the one-shot before all persistent rules and acknowledges each ac
   await setImmediate();
   assert.deepEqual(restores, [reloadRule, enabled, disabled]);
   assert.deepEqual(messages, [
-    { type: "mock-reload-readiness", token: reloadRule.token, ready: true },
+    { type: "override-reload-readiness", token: reloadRule.token, ready: true },
     {
-      type: "mock-reload-readiness",
+      type: "override-reload-readiness",
       token: enabled.token,
       ready: true,
       revision: 2,
     },
     {
-      type: "mock-reload-readiness",
+      type: "override-reload-readiness",
       token: disabled.token,
       ready: false,
       revision: 1,
@@ -173,8 +175,8 @@ test("retries a provisional decline and acknowledges only the rule accepted by t
     undefined,
     (callback) => timers.push(callback),
   );
-  bridge.mockChannel.addEventListener(
-    "wamp-inspector:restore-mock",
+  bridge.overrideChannel.addEventListener(
+    "wamp-inspector:restore-override",
     (event) => {
       restores.push(JSON.parse(event.detail));
       event.preventDefault();
@@ -190,15 +192,15 @@ test("retries a provisional decline and acknowledges only the rule accepted by t
   assert.equal(requests.length, 2);
   assert.deepEqual(restores, [reloadRule]);
   assert.deepEqual(messages, [
-    { type: "mock-reload-readiness", token: reloadRule.token, ready: true },
+    { type: "override-reload-readiness", token: reloadRule.token, ready: true },
   ]);
-  bridge.mockChannel.dispatchEvent(
+  bridge.overrideChannel.dispatchEvent(
     new CustomEvent("wamp-inspector:reload-detached", {
       detail: reloadRule.token,
     }),
   );
   assert.deepEqual(messages.at(-1), {
-    type: "mock-reload-readiness",
+    type: "override-reload-readiness",
     token: reloadRule.token,
     ready: false,
   });
@@ -238,8 +240,9 @@ test("stops retrying after the bounded backoff without turning it into a decline
     undefined,
     (callback) => timers.push(callback),
   );
-  bridge.mockChannel.addEventListener("wamp-inspector:restore-mock", (event) =>
-    restores.push(event.detail),
+  bridge.overrideChannel.addEventListener(
+    "wamp-inspector:restore-override",
+    (event) => restores.push(event.detail),
   );
   await setImmediate();
   while (timers.length && requests < 10) {
@@ -262,7 +265,7 @@ test("starts lookup and forwards WebSocket traffic independently of iframe posit
   await bridge.deliver({ ...data, type: "ws-event", framePath: [9] });
   await bridge.deliver({ ...data, framePath: [9] });
   assert.deepEqual(requests, [
-    { type: "get-reload-mock" },
+    { type: "get-reload-override" },
     { type: "ws-event", payload: data.payload },
     { type: "ws-message", payload: data.payload },
   ]);
@@ -272,8 +275,9 @@ test("ignores a reload rule arriving after the extension channel is detached", a
   const lookup = Promise.withResolvers();
   const bridge = setup(undefined, () => lookup.promise);
   const restores = [];
-  bridge.mockChannel.addEventListener("wamp-inspector:restore-mock", (event) =>
-    restores.push(event.detail),
+  bridge.overrideChannel.addEventListener(
+    "wamp-inspector:restore-override",
+    (event) => restores.push(event.detail),
   );
   delete bridge.chrome.runtime;
   await bridge.deliver();
@@ -285,11 +289,11 @@ test("ignores a reload rule arriving after the extension channel is detached", a
 test("returns only the private reload rule acknowledged for the active arm token", () => {
   const bridge = setup();
   const commands = [];
-  bridge.mockChannel.addEventListener("wamp-inspector:arm", (event) => {
+  bridge.overrideChannel.addEventListener("wamp-inspector:arm", (event) => {
     const command = JSON.parse(event.detail);
     commands.push(command);
     for (const token of ["wrong-token", reloadRule.token]) {
-      bridge.mockChannel.dispatchEvent(
+      bridge.overrideChannel.dispatchEvent(
         new CustomEvent("wamp-inspector:reload-armed", {
           detail: JSON.stringify({ ...reloadRule, token }),
         }),
@@ -298,7 +302,7 @@ test("returns only the private reload rule acknowledged for the active arm token
     event.preventDefault();
   });
   const request = {
-    type: "arm-mock-response",
+    type: "arm-response-override",
     socketId: 1,
     callMessageId: 2,
     resultMessageId: 3,
@@ -320,12 +324,15 @@ test("returns only the private reload rule acknowledged for the active arm token
 test("forwards reload consumption from the detached channel only", async () => {
   const sent = [];
   const bridge = setup(async (message) => sent.push(structuredClone(message)));
-  const consumed = { type: "mock-reload-consumed", token: reloadRule.token };
+  const consumed = {
+    type: "override-reload-consumed",
+    token: reloadRule.token,
+  };
   await bridge.deliver({ source: data.source, ...consumed });
   assert.deepEqual(sent, []);
 
   for (const token of ["", reloadRule.token]) {
-    bridge.mockChannel.dispatchEvent(
+    bridge.overrideChannel.dispatchEvent(
       new CustomEvent("wamp-inspector:reload-consumed", { detail: token }),
     );
   }
@@ -360,21 +367,24 @@ test("forwards only allowed messages from its own window", async () => {
   ]);
 });
 
-test("forwards mock status from the detached channel and ignores public lookalikes", async () => {
+test("forwards override status from the detached channel and ignores public lookalikes", async () => {
   const sent = [];
   const bridge = setup(async (message) => sent.push(structuredClone(message)));
   const status = {
     type: "ws-event",
-    payload: { id: 1, eventType: "mock-state", mockSourceMessageId: 9 },
+    payload: { id: 1, eventType: "override-state", overrideSourceMessageId: 9 },
   };
   await bridge.deliver({ source: data.source, ...status });
   assert.deepEqual(sent, []);
-  bridge.deliverMockState([1, 9]);
-  bridge.deliverMockState([1, null]);
-  bridge.deliverMockState([1, "9"]);
+  bridge.deliverOverrideState([1, 9]);
+  bridge.deliverOverrideState([1, null]);
+  bridge.deliverOverrideState([1, "9"]);
   assert.deepEqual(sent, [
     status,
-    { ...status, payload: { ...status.payload, mockSourceMessageId: null } },
+    {
+      ...status,
+      payload: { ...status.payload, overrideSourceMessageId: null },
+    },
   ]);
 });
 

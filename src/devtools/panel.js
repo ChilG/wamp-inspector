@@ -5,8 +5,8 @@ import { PayloadSearch } from "./panel-payload-search.js";
 import { PayloadPanelResize } from "./panel-resize.js";
 import { bindTopicColumn, MessageColumnResize } from "./panel-columns.js";
 import { subscribeToCapture } from "./panel-capture-stream.js";
-import { bindMockList } from "./panel-mock-list.js";
-import { bindMockResponse } from "./panel-mock-response.js";
+import { bindResponseOverrides } from "./panel-response-overrides.js";
+import { bindResponseOverride } from "./panel-response-override.js";
 import { PayloadColumns } from "./panel-payload-columns.js";
 import { bindConnectionPicker } from "./panel-connection-picker.js";
 import {
@@ -53,29 +53,29 @@ const panelResize = new PayloadPanelResize(inspector);
 const payloadSearch = new PayloadSearch(inspector, payloads, () =>
   panelResize.update(),
 );
-const mockBody = $("#mock-response-body");
-const renderMocks = bindMockList({
+const overrideBody = $("#response-override-body");
+const renderOverrides = bindResponseOverrides({
   tabId,
   onChange: () => queueCaptureRefresh({ connections: true }),
 });
 const sockets = new Map();
 const previewStates = new Map();
-const setMockCall = bindMockResponse({
-  opener: $("#mock-response-open"),
-  status: $("#mock-response-status"),
-  form: $("#mock-response-form"),
-  body: mockBody,
-  error: $("#mock-response-error"),
-  apply: $("#mock-response-apply"),
-  enable: $("#mock-response-enable"),
-  cancel: $("#mock-response-cancel"),
+const setOverrideCall = bindResponseOverride({
+  opener: $("#response-override-open"),
+  status: $("#response-override-status"),
+  form: $("#response-override-form"),
+  body: overrideBody,
+  error: $("#response-override-error"),
+  apply: $("#response-override-apply"),
+  enable: $("#response-override-enable"),
+  cancel: $("#response-override-cancel"),
   onEdit(editing) {
     inspector.toggleAttribute("data-editing", editing);
     payloads.hidden = editing;
-    payloadSearch.setEditor(editing ? mockBody : null);
+    payloadSearch.setEditor(editing ? overrideBody : null);
     panelResize.update();
   },
-  onPreview: renderSavedMock,
+  onPreview: renderSavedOverride,
 });
 
 const clockOptions = {
@@ -103,7 +103,7 @@ const directions = {
 
 let selectedSocketKey = null;
 let selectedMessageKey = null;
-let savedMockPayload = null;
+let savedOverridePayload = null;
 let rowViews = new Map();
 let messageSnapshot = null;
 let captureRevision = 0;
@@ -195,8 +195,8 @@ function compareSockets(first, second) {
   );
 }
 
-function updateMockResponseTarget() {
-  setMockCall(
+function updateOverrideResponseTarget() {
+  setOverrideCall(
     sockets.get(selectedSocketKey)?.socket ?? null,
     rowViews.get(selectedMessageKey)?.message ?? null,
   );
@@ -211,7 +211,7 @@ function updateSocketSelection() {
   const selected = sockets.get(selectedSocketKey);
   connectionPicker.setSelected(selected);
   renderSocketMetadata(selected?.socket);
-  updateMockResponseTarget();
+  updateOverrideResponseTarget();
 }
 
 /** @param {import("../shared/capture-contracts.js").SocketSummary[]} socketList */
@@ -296,7 +296,7 @@ function resetInspector() {
     .get(selectedMessageKey)
     ?.button.setAttribute("aria-expanded", "false");
   selectedMessageKey = null;
-  updateMockResponseTarget();
+  updateOverrideResponseTarget();
   inspector.hidden = true;
   payloadSearch.close();
   payloadSearch.setPayloads();
@@ -331,7 +331,7 @@ function createReply(message) {
   const meta = message.response
     ? [
         message.responseType,
-        message.responseMocked ? "Mocked" : "",
+        message.responseOverridden ? "Overridden" : "",
         formatTime(message.responseTime),
       ]
         .filter(Boolean)
@@ -349,16 +349,16 @@ function updatePayloadSearch(message) {
   }
   const captured = [message.payload, message.response];
   payloadSearch.setPayloads(
-    ...(savedMockPayload ? [savedMockPayload, ...captured] : captured),
+    ...(savedOverridePayload ? [savedOverridePayload, ...captured] : captured),
   );
 }
 
-function renderSavedMock(payload, reveal) {
-  const previous = payloads.querySelector("#saved-mock-response");
-  savedMockPayload = payload;
+function renderSavedOverride(payload, reveal) {
+  const previous = payloads.querySelector("#saved-override-payload");
+  savedOverridePayload = payload;
   if (payload) {
-    const section = createPayload("Mock response", "", payload, null);
-    section.id = "saved-mock-response";
+    const section = createPayload("Override payload", "", payload, null);
+    section.id = "saved-override-payload";
     if (previous) previous.replaceWith(section);
     else payloads.prepend(section);
   } else {
@@ -387,7 +387,7 @@ function renderInspector(key) {
   );
   if (exchange) payloads.append(createReply(message));
   updatePayloadSearch(message);
-  updateMockResponseTarget();
+  updateOverrideResponseTarget();
 
   inspector.hidden = false;
   panelResize.update();
@@ -468,9 +468,9 @@ function renderMessageRow(message, previous) {
   if (
     previous &&
     previous.message.replyKey === message.replyKey &&
-    previous.message.responseMocked === message.responseMocked &&
-    previous.message.mocked === message.mocked &&
-    previous.message.mockArmed === message.mockArmed &&
+    previous.message.responseOverridden === message.responseOverridden &&
+    previous.message.overridden === message.overridden &&
+    previous.message.overridePending === message.overridePending &&
     previous.message.type === message.type &&
     previous.message.id === message.id &&
     previous.message.summary === message.summary &&
@@ -494,15 +494,15 @@ function renderMessageRow(message, previous) {
   icon.setAttribute("aria-label", direction);
   icon.setAttribute("role", "img");
   text(item.querySelector(".message-type"), message.type);
-  const badge = item.querySelector(".mock-badge");
-  const mocked = message.responseMocked || message.mocked;
-  const armed = !mocked && message.mockArmed;
-  badge.hidden = !mocked && !armed;
+  const badge = item.querySelector(".override-badge");
+  const overridden = message.responseOverridden || message.overridden;
+  const armed = !overridden && message.overridePending;
+  badge.hidden = !overridden && !armed;
   badge.toggleAttribute("data-armed", armed);
   badge.title = armed
     ? "Waiting for the matching CALL result"
-    : "Response used a mock";
-  text(badge, mocked ? "Mocked" : armed ? "Mock armed" : "");
+    : "Response payload was overridden";
+  text(badge, overridden ? "Overridden" : armed ? "Override pending" : "");
   text(
     item.querySelector(".request-id"),
     message.id == null ? "—" : `#${message.id}`,
@@ -559,7 +559,7 @@ function renderMessages(socket) {
   const first = messages[0];
   const last = messages.at(-1);
   const armedCallId =
-    socket.state === "OPEN" ? socket.mockSourceMessageId : null;
+    socket.state === "OPEN" ? socket.overrideSourceMessageId : null;
   const signature = JSON.stringify([
     messages.length,
     first?.messageId,
@@ -582,13 +582,13 @@ function renderMessages(socket) {
 
   const next = new Map(
     rows.map((row) => {
-      const mockArmed =
+      const overridePending =
         armedCallId != null &&
         row.type === "CALL" &&
         row.messageId === armedCallId;
       return [
         row.key,
-        renderMessageRow({ ...row, mockArmed }, rowViews.get(row.key)),
+        renderMessageRow({ ...row, overridePending }, rowViews.get(row.key)),
       ];
     }),
   );
@@ -609,7 +609,7 @@ function renderMessages(socket) {
         ?.replaceWith(createReply(after));
       updatePayloadSearch(after);
     }
-    updateMockResponseTarget();
+    updateOverrideResponseTarget();
   }
 }
 
@@ -683,15 +683,15 @@ async function refreshCapture() {
 
   try {
     if (readConnections) {
-      const [response, mockStatus] = await Promise.all([
+      const [response, overrideStatus] = await Promise.all([
         sendCaptureRequest({ type: "get-sockets", tabId }),
-        sendCaptureRequest({ type: "get-mock-status", tabId }),
+        sendCaptureRequest({ type: "get-response-override-status", tabId }),
       ]);
       if (revision !== captureRevision || clearing) return;
       if (!Array.isArray(response?.sockets))
         throw new Error("Missing socket list");
       renderSockets(response.sockets);
-      renderMocks(mockStatus?.mocks ?? []);
+      renderOverrides(overrideStatus?.overrides ?? []);
     }
     if (readMessages || selectedSocketKey !== previousSocketKey)
       await refreshSelectedSocket();
@@ -739,7 +739,7 @@ function resetCapture() {
   detailRequest += 1;
   closedHistory.open = false;
   renderSockets([]);
-  renderMocks([]);
+  renderOverrides([]);
   setCaptureStatus("");
 }
 

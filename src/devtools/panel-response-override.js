@@ -1,12 +1,15 @@
 import { sendCaptureRequest } from "../shared/capture-client.js";
-import { bindMockEditorHistory } from "./panel-mock-editor-history.js";
-import { formatMockJson, MAX_EDITED_BODY } from "./panel-mock-json-format.js";
+import { bindOverrideEditorHistory } from "./panel-override-editor-history.js";
+import {
+  formatOverrideJson,
+  MAX_EDITED_BODY,
+} from "./panel-override-json-format.js";
 
 /** @typedef {import("../shared/capture-contracts.js").SocketSummary} SocketSummary */
 /** @typedef {import("../shared/capture-contracts.js").DecodedPayload} DecodedPayload */
-/** @typedef {{type: string, direction: string, response?: DecodedPayload, responseType?: string, responseMocked?: boolean, mockArmed?: boolean, messageId?: number, responseMessageId?: number}} MessageRow */
-/** @typedef {Extract<import("../shared/capture-contracts.js").CaptureRequest, {type: "get-mock-response"}>} MockTarget */
-/** @typedef {{resultBody: string | null}} SavedMock */
+/** @typedef {{type: string, direction: string, response?: DecodedPayload, responseType?: string, responseOverridden?: boolean, overridePending?: boolean, messageId?: number, responseMessageId?: number}} MessageRow */
+/** @typedef {Extract<import("../shared/capture-contracts.js").CaptureRequest, {type: "get-saved-response-override"}>} OverrideTarget */
+/** @typedef {{resultBody: string | null}} SavedOverride */
 
 /** @param {string} source */
 function readEditedBody(source) {
@@ -42,7 +45,7 @@ function readEditedBody(source) {
   return { value: source.trim() };
 }
 
-/** @param {MockTarget | null} first @param {MockTarget | null} second */
+/** @param {OverrideTarget | null} first @param {OverrideTarget | null} second */
 function sameCapture(first, second) {
   return (
     first !== null &&
@@ -66,7 +69,7 @@ function sameCapture(first, second) {
  * }} controls
  * @param {typeof sendCaptureRequest} [send]
  */
-export function bindMockResponse(
+export function bindResponseOverride(
   {
     opener,
     status,
@@ -81,11 +84,11 @@ export function bindMockResponse(
   },
   send = sendCaptureRequest,
 ) {
-  /** @type {MockTarget | null} */
+  /** @type {OverrideTarget | null} */
   let target = null;
-  /** @type {MockTarget | null} */
+  /** @type {OverrideTarget | null} */
   let loading = null;
-  /** @type {SavedMock | null} */
+  /** @type {SavedOverride | null} */
   let saved = null;
   /** @type {import("../shared/capture-contracts.js").JsonValue[]} */
   let sample = [];
@@ -93,14 +96,14 @@ export function bindMockResponse(
   let arming = false;
   let canArm = false;
   let shownArmed = false;
-  const history = bindMockEditorHistory(body);
+  const history = bindOverrideEditorHistory(body);
 
   function updateOpener() {
     opener.hidden = !canArm || !form.hidden;
     opener.disabled = arming || loading !== null;
   }
 
-  /** @param {SavedMock | null} entry */
+  /** @param {SavedOverride | null} entry */
   function showSaved(entry, reveal = false) {
     const value =
       entry?.resultBody != null ? JSON.parse(entry.resultBody) : sample;
@@ -108,7 +111,7 @@ export function bindMockResponse(
     onPreview(entry ? { kind: "json", value } : null, reveal);
   }
 
-  /** @param {MockTarget} request */
+  /** @param {OverrideTarget} request */
   async function loadSaved(request) {
     loading = request;
     updateOpener();
@@ -130,7 +133,7 @@ export function bindMockResponse(
   function showArmed(armed) {
     shownArmed = armed;
     status.textContent = armed
-      ? "Next matching CALL will use the mock once."
+      ? "The next matching CALL will use this override."
       : "";
   }
 
@@ -201,7 +204,7 @@ export function bindMockResponse(
     event.preventDefault();
     event.stopPropagation();
     if (arming) return;
-    const formatted = formatMockJson(body.value);
+    const formatted = formatOverrideJson(body.value);
     if (formatted.error !== undefined)
       showError(formatted.error, formatted.invalid);
     else history.replace(formatted.value);
@@ -226,7 +229,7 @@ export function bindMockResponse(
     try {
       const reply = await send({
         ...request,
-        type: "arm-mock-response",
+        type: "arm-response-override",
         ...(persistent ? { persistent: true } : {}),
         ...(resultBody === null ? {} : { resultBody }),
       });
@@ -244,8 +247,8 @@ export function bindMockResponse(
     } else if (target === request) {
       showError(
         persistent
-          ? "Mock could not be enabled. Capture a fresh RESULT and try again."
-          : "Mock could not be armed. Capture a fresh RESULT and try again.",
+          ? "Could not enable the override. Capture a fresh RESULT and try again."
+          : "Could not apply the override. Capture a fresh RESULT and try again.",
       );
     }
   });
@@ -267,7 +270,7 @@ export function bindMockResponse(
       call?.type === "CALL" &&
       call.direction === "exchange" &&
       call.responseType === "RESULT" &&
-      !call.responseMocked &&
+      !call.responseOverridden &&
       Array.isArray(response) &&
       typeof callMessageId === "number" &&
       Number.isSafeInteger(callMessageId) &&
@@ -276,10 +279,10 @@ export function bindMockResponse(
       Number.isSafeInteger(resultMessageId) &&
       resultMessageId > callMessageId;
 
-    /** @type {MockTarget | null} */
+    /** @type {OverrideTarget | null} */
     const selected = hasSource
       ? {
-          type: "get-mock-response",
+          type: "get-saved-response-override",
           tabId: socket.tabId,
           socketId: socket.id,
           frameId: socket.frameId,
@@ -289,7 +292,7 @@ export function bindMockResponse(
         }
       : null;
     canArm = selected !== null && socket?.state === "OPEN";
-    const armed = call?.mockArmed === true;
+    const armed = call?.overridePending === true;
     if (sameCapture(target, selected) || (!target && !selected)) {
       if (!canArm) setEditing(false);
       if (shownArmed !== armed) showArmed(armed);

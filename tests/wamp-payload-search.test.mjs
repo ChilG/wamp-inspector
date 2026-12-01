@@ -81,7 +81,7 @@ function control(properties = {}) {
   });
 }
 
-test("moves the highlight when inserting a mock preview changes the match section", () => {
+test("moves the highlight when inserting an override preview changes the match section", () => {
   const responseMatch = { isConnected: true };
   const request = { contains: () => false };
   const response = { contains: (node) => node === responseMatch };
@@ -106,7 +106,7 @@ test("moves the highlight when inserting a mock preview changes the match sectio
   search.showMatch = () => {
     revealed = scroll.children[search.matches[search.index].source];
   };
-  search.setPayloads(json(["mock"]), json(["needle"]), json(["needle"]));
+  search.setPayloads(json(["override"]), json(["needle"]), json(["needle"]));
   assert.equal(revealed, request);
 });
 
@@ -182,7 +182,7 @@ test("Find switches between the preview and editable draft without losing the qu
   assert.equal(pressFind(editor), true);
   assert.equal(input.focused, true);
   assert.equal(input.value, "needle");
-  assert.equal(input.placeholder, "Find in mock JSON");
+  assert.equal(input.placeholder, "Find in override JSON");
   assert.equal(status.textContent, "1 / 10");
   assert.equal(editor.selectionStart, 0);
   assert.equal(editor.selectionEnd, 6);

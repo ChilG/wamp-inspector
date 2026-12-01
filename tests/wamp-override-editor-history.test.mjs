@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bindMockEditorHistory } from "../src/devtools/panel-mock-editor-history.js";
+import { bindOverrideEditorHistory } from "../src/devtools/panel-override-editor-history.js";
 
 class Editor extends EventTarget {
   value = "[]";
@@ -33,7 +33,7 @@ class Editor extends EventTarget {
 
 test("undo groups contiguous typing and keeps a new selection as a separate step", () => {
   const body = new Editor();
-  bindMockEditorHistory(body).reset(true);
+  bindOverrideEditorHistory(body).reset(true);
   body.change("[1]", 2, "insertText");
   body.change("[12]", 3, "insertText");
   body.setSelectionRange(1, 3, "backward");
@@ -54,7 +54,7 @@ test("undo groups contiguous typing and keeps a new selection as a separate step
 
 test("composition is one editing step and its own key events are left to the IME", () => {
   const body = new Editor();
-  bindMockEditorHistory(body).reset(true);
+  bindOverrideEditorHistory(body).reset(true);
   body.change('[["a"]]', 4, "insertCompositionText");
   body.change('[["あ"]]', 4, "insertCompositionText");
   assert.equal(body.shortcut({ isComposing: true }), false);
@@ -70,7 +70,7 @@ test("composition is one editing step and its own key events are left to the IME
 
 test("history is isolated to the open draft and shortcuts cannot edit it while saving", () => {
   const body = new Editor();
-  const { reset } = bindMockEditorHistory(body);
+  const { reset } = bindOverrideEditorHistory(body);
   assert.equal(body.shortcut(), false);
   reset(true);
   body.change("[1]", 2, "insertFromPaste");

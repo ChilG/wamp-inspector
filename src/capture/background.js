@@ -1,23 +1,23 @@
 import { readWampFrame } from "../shared/wamp-frame.js";
 import {
   FrameHistory,
-  beginMockSave,
-  withSavedMock,
+  beginOverrideSave,
+  withSavedOverride,
 } from "./capture-history.js";
 import {
-  commitMockPage,
-  retireMock,
-  runMockEdit,
-  syncPersistentMock,
-  watchMockRoutes,
-} from "./persistent-mock.js";
-import { StoredReloadMocks } from "./reload-mock-storage.js";
+  commitOverridePage,
+  retireOverride,
+  runOverrideEdit,
+  syncPersistentOverride,
+  watchOverrideRoutes,
+} from "./persistent-override.js";
+import { StoredReloadOverrides } from "./reload-override-storage.js";
 import {
-  MockReadiness,
-  readMockDocument,
-  refreshMockDocument,
-  ReloadMocks,
-} from "./reload-mocks.js";
+  OverrideReadiness,
+  readOverrideDocument,
+  refreshOverrideDocument,
+  ReloadOverrides,
+} from "./reload-overrides.js";
 
 /** @typedef {import("../shared/capture-contracts.js").CapturedFrame} CapturedFrame */
 /** @typedef {import("../shared/capture-contracts.js").CapturePortRequest} CapturePortRequest */
@@ -25,21 +25,21 @@ import {
 /** @typedef {import("../shared/capture-contracts.js").CaptureUpdate} CaptureUpdate */
 /** @typedef {import("../shared/capture-contracts.js").SocketSummary} SocketSummary */
 /** @typedef {import("../shared/capture-contracts.js").WorkerMessage} WorkerMessage */
-/** @typedef {NonNullable<ReturnType<typeof readMockDocument>>} MockDocument */
-/** @typedef {Extract<WorkerMessage, {type: "arm-mock-response"}>} ArmMockResponseRequest */
-/** @typedef {Extract<WorkerMessage, {type: "get-mock-response"}>} GetMockResponseRequest */
-/** @typedef {Omit<import("../shared/capture-contracts.js").SocketDetail, "messageCount" | "messages"> & {history: FrameHistory, savedMocks: Map<string, string | null>, reloadDocument: ReturnType<typeof readMockDocument>}} SocketRecord */
+/** @typedef {NonNullable<ReturnType<typeof readOverrideDocument>>} OverrideDocument */
+/** @typedef {Extract<WorkerMessage, {type: "arm-response-override"}>} ArmResponseOverrideRequest */
+/** @typedef {Extract<WorkerMessage, {type: "get-saved-response-override"}>} GetSavedResponseOverrideRequest */
+/** @typedef {Omit<import("../shared/capture-contracts.js").SocketDetail, "messageCount" | "messages"> & {history: FrameHistory, savedOverrides: Map<string, string | null>, reloadDocument: ReturnType<typeof readOverrideDocument>}} SocketRecord */
 /** @typedef {{connections: boolean, allMessages: boolean, socketKeys: Set<string>}} PendingCaptureUpdate */
 
 /** @type {Map<number, Map<string, SocketRecord>>} */
 const socketsByTab = new Map();
-const reloadMocks = chrome.storage?.session
-  ? new StoredReloadMocks(chrome.storage.session)
-  : new ReloadMocks();
-watchMockRoutes(reloadMocks);
-const mockReadiness = new MockReadiness();
+const reloadOverrides = chrome.storage?.session
+  ? new StoredReloadOverrides(chrome.storage.session)
+  : new ReloadOverrides();
+watchOverrideRoutes(reloadOverrides);
+const overrideReadiness = new OverrideReadiness();
 const extensionId = chrome.runtime.id;
-const MAX_MOCK_BODY_CHARACTERS = 1_048_576;
+const MAX_OVERRIDE_BODY_CHARACTERS = 1_048_576;
 const CAPTURE_UPDATE_DELAY = 32;
 /** @type {Map<number, Set<chrome.runtime.Port>>} */
 const subscribersByTab = new Map();
@@ -184,10 +184,10 @@ function getSocketRecord(tabId, frameId, socketId, documentId) {
     eventType: "created",
     updatedAt: "",
     history: new FrameHistory(),
-    savedMocks: new Map(),
+    savedOverrides: new Map(),
     reloadDocument: null,
     lastMessageAt: "",
-    mockSourceMessageId: null,
+    overrideSourceMessageId: null,
   };
 
   socketStore.set(socketKey, record);
@@ -211,12 +211,12 @@ function toSocketSummary(socketInfo) {
     updatedAt: socketInfo.updatedAt,
     messageCount: socketInfo.history.size,
     lastMessageAt: socketInfo.lastMessageAt || "",
-    mockSourceMessageId: socketInfo.mockSourceMessageId ?? null,
+    overrideSourceMessageId: socketInfo.overrideSourceMessageId ?? null,
   };
 }
 
 /** @param {number} tabId @param {string} socketKey @param {number | null | undefined} source */
-function updateMockSource(tabId, socketKey, source) {
+function updateOverrideSource(tabId, socketKey, source) {
   const socketStore = socketsByTab.get(tabId);
   const socket = socketStore?.get(socketKey);
   if (
@@ -231,28 +231,34 @@ function updateMockSource(tabId, socketKey, source) {
   ) {
     return false;
   }
-  if (socket.mockSourceMessageId !== source) {
-    socketStore.set(socketKey, { ...socket, mockSourceMessageId: source });
+  if (socket.overrideSourceMessageId !== source) {
+    socketStore.set(socketKey, { ...socket, overrideSourceMessageId: source });
     queueCaptureUpdate(tabId, { connections: true, socketKey });
   }
   return true;
 }
 
-/** @param {MockDocument} scope @param {string} token @param {boolean} [ready] @param {number} [revision] */
-async function markMockReady(scope, token, ready = true, revision) {
-  const pending = await reloadMocks.inspect(scope.tabId, token);
-  const accepted = mockReadiness.record(pending, scope, token, ready, revision);
+/** @param {OverrideDocument} scope @param {string} token @param {boolean} [ready] @param {number} [revision] */
+async function markOverrideReady(scope, token, ready = true, revision) {
+  const pending = await reloadOverrides.inspect(scope.tabId, token);
+  const accepted = overrideReadiness.record(
+    pending,
+    scope,
+    token,
+    ready,
+    revision,
+  );
   if (accepted) queueCaptureUpdate(scope.tabId, { connections: true });
   return accepted;
 }
 
 /** @param {number} tabId @param {string} token @param {boolean} enabled */
-function setMockEnabled(tabId, token, enabled) {
-  return runMockEdit(tabId, async () => {
-    const pending = await reloadMocks.setEnabled(tabId, token, enabled);
+function setOverrideEnabled(tabId, token, enabled) {
+  return runOverrideEdit(tabId, async () => {
+    const pending = await reloadOverrides.setEnabled(tabId, token, enabled);
     if (!pending) return { ok: false };
-    if (await syncPersistentMock(pending))
-      await markMockReady(
+    if (await syncPersistentOverride(pending))
+      await markOverrideReady(
         pending.owner,
         token,
         enabled,
@@ -264,24 +270,24 @@ function setMockEnabled(tabId, token, enabled) {
 }
 
 /** @param {number} tabId @param {string} token */
-function deleteMock(tabId, token) {
-  return runMockEdit(tabId, async () => {
-    const removed = await reloadMocks.remove(tabId, token);
+function deleteOverride(tabId, token) {
+  return runOverrideEdit(tabId, async () => {
+    const removed = await reloadOverrides.remove(tabId, token);
     if (!removed) return { ok: false };
 
-    await retireMock(removed);
-    mockReadiness.clear(tabId, token);
+    await retireOverride(removed);
+    overrideReadiness.clear(tabId, token);
     queueCaptureUpdate(tabId, { connections: true });
     return { ok: true };
   });
 }
 
 /** @param {number} tabId */
-async function getMockStatus(tabId) {
+async function getResponseOverrideStatus(tabId) {
   const sockets = Array.from(socketsByTab.get(tabId)?.values() ?? []);
   return {
-    mocks: (await reloadMocks.list(tabId)).flatMap((entry) => {
-      const status = mockReadiness.describe(tabId, entry, sockets);
+    overrides: (await reloadOverrides.list(tabId)).flatMap((entry) => {
+      const status = overrideReadiness.describe(tabId, entry, sockets);
       return status ? [status] : [];
     }),
   };
@@ -294,7 +300,7 @@ function hasCapturedResponse(frames, callMessageId, resultMessageId) {
   if (
     call?.direction !== "sent" ||
     result?.direction !== "received" ||
-    result.mocked
+    result.overridden
   )
     return false;
 
@@ -313,8 +319,8 @@ function hasCapturedResponse(frames, callMessageId, resultMessageId) {
   );
 }
 
-/** @param {ArmMockResponseRequest | GetMockResponseRequest} request @param {chrome.runtime.MessageSender} sender */
-function findMockSource(request, sender) {
+/** @param {ArmResponseOverrideRequest | GetSavedResponseOverrideRequest} request @param {chrome.runtime.MessageSender} sender */
+function findOverrideSource(request, sender) {
   const {
     tabId,
     frameId,
@@ -324,7 +330,7 @@ function findMockSource(request, sender) {
     resultMessageId,
   } = request;
   if (
-    !isMockPanel(sender, tabId) ||
+    !isOverridePanel(sender, tabId) ||
     ![frameId, socketId, callMessageId, resultMessageId].every(
       Number.isSafeInteger,
     ) ||
@@ -350,7 +356,7 @@ function findMockSource(request, sender) {
 }
 
 /** @param {chrome.runtime.MessageSender} sender @param {number} tabId */
-function isMockPanel(sender, tabId) {
+function isOverridePanel(sender, tabId) {
   return (
     sender.id === extensionId &&
     sender.url === chrome.runtime.getURL("src/devtools/panel.html") &&
@@ -359,10 +365,10 @@ function isMockPanel(sender, tabId) {
   );
 }
 
-/** @param {GetMockResponseRequest} request @param {chrome.runtime.MessageSender} sender @returns {CaptureResponses["get-mock-response"]} */
-function getMockResponse(request, sender) {
-  const target = findMockSource(request, sender);
-  const resultBody = target?.socket.savedMocks.get(target.sourceKey);
+/** @param {GetSavedResponseOverrideRequest} request @param {chrome.runtime.MessageSender} sender @returns {CaptureResponses["get-saved-response-override"]} */
+function getSavedResponseOverride(request, sender) {
+  const target = findOverrideSource(request, sender);
+  const resultBody = target?.socket.savedOverrides.get(target.sourceKey);
   if (
     !target ||
     resultBody === undefined ||
@@ -376,11 +382,11 @@ function getMockResponse(request, sender) {
   return { saved: { resultBody } };
 }
 
-/** @param {ArmMockResponseRequest} request @param {chrome.runtime.MessageSender} sender */
-async function armMockResponse(request, sender) {
+/** @param {ArmResponseOverrideRequest} request @param {chrome.runtime.MessageSender} sender */
+async function armResponseOverride(request, sender) {
   const { tabId, callMessageId, resultMessageId, resultBody, persistent } =
     request;
-  const target = findMockSource(request, sender);
+  const target = findOverrideSource(request, sender);
   if (
     !target ||
     target.socket.state !== "OPEN" ||
@@ -388,7 +394,7 @@ async function armMockResponse(request, sender) {
       (persistent !== true || !target.socket.reloadDocument)) ||
     (resultBody !== undefined &&
       (typeof resultBody !== "string" ||
-        resultBody.length > MAX_MOCK_BODY_CHARACTERS)) ||
+        resultBody.length > MAX_OVERRIDE_BODY_CHARACTERS)) ||
     !hasCapturedResponse(
       target.socket.history.toArray(),
       callMessageId,
@@ -396,12 +402,12 @@ async function armMockResponse(request, sender) {
     )
   )
     return { ok: false };
-  const apply = () => applyMockResponse(request, target);
-  return target.socket.reloadDocument ? runMockEdit(tabId, apply) : apply();
+  const apply = () => applyResponseOverride(request, target);
+  return target.socket.reloadDocument ? runOverrideEdit(tabId, apply) : apply();
 }
 
-/** @param {ArmMockResponseRequest} request @param {NonNullable<ReturnType<typeof findMockSource>>} target */
-async function applyMockResponse(request, target) {
+/** @param {ArmResponseOverrideRequest} request @param {NonNullable<ReturnType<typeof findOverrideSource>>} target */
+async function applyResponseOverride(request, target) {
   const {
     type,
     tabId,
@@ -414,17 +420,17 @@ async function applyMockResponse(request, target) {
   } = request;
   const { socket, socketKey, sourceKey } = target;
   const scope = socket.reloadDocument
-    ? await refreshMockDocument(socket.reloadDocument)
+    ? await refreshOverrideDocument(socket.reloadDocument)
     : null;
   if (
     (persistent && !scope) ||
     socketsByTab.get(tabId)?.get(socketKey)?.history !== socket.history
   )
     return { ok: false };
-  const reload = scope ? await reloadMocks.begin(scope) : null;
-  const finishSave = beginMockSave(socket.history, sourceKey);
+  const reload = scope ? await reloadOverrides.begin(scope) : null;
+  const finishSave = beginOverrideSave(socket.history, sourceKey);
   let ok = false;
-  /** @type {import("../shared/capture-contracts.js").ReloadMockRule | undefined} */
+  /** @type {import("../shared/capture-contracts.js").ReloadOverrideRule | undefined} */
   let rule;
   try {
     const response = await chrome.tabs.sendMessage(
@@ -456,9 +462,9 @@ async function applyMockResponse(request, target) {
   } catch (error) {
     finishSave(false);
     if (scope && rule && !rule.persistent) {
-      await retireMock({ owner: scope, rule, navigation: 0 });
-      for (const { rule: saved } of await reloadMocks.list(tabId))
-        if (!saved.persistent) mockReadiness.clear(tabId, saved.token);
+      await retireOverride({ owner: scope, rule, navigation: 0 });
+      for (const { rule: saved } of await reloadOverrides.list(tabId))
+        if (!saved.persistent) overrideReadiness.clear(tabId, saved.token);
       queueCaptureUpdate(tabId, { connections: true });
     }
     throw error;
@@ -473,25 +479,25 @@ async function applyMockResponse(request, target) {
     )
       socketStore.set(
         socketKey,
-        withSavedMock(latest, sourceKey, resultBody ?? null),
+        withSavedOverride(latest, sourceKey, resultBody ?? null),
       );
   }
   if (!reload) return { ok };
   for (const entry of replaced ?? []) {
-    mockReadiness.clear(tabId, entry.rule.token);
-    await retireMock(entry);
+    overrideReadiness.clear(tabId, entry.rule.token);
+    await retireOverride(entry);
   }
   if (rule?.persistent) {
-    const pending = await reloadMocks.inspect(tabId, rule.token);
+    const pending = await reloadOverrides.inspect(tabId, rule.token);
     if (!pending) return { ok: false };
-    if (await syncPersistentMock(pending))
-      await markMockReady(
+    if (await syncPersistentOverride(pending))
+      await markOverrideReady(
         pending.owner,
         rule.token,
         true,
         rule.persistent.revision,
       );
-  } else if (scope && rule) await markMockReady(scope, rule.token);
+  } else if (scope && rule) await markOverrideReady(scope, rule.token);
   queueCaptureUpdate(tabId, { connections: true });
   return { ok };
 }
@@ -502,71 +508,71 @@ chrome.runtime.onMessage.addListener(
     sender,
     sendResponse,
   ) => {
-    if (message?.type === "arm-mock-response") {
-      armMockResponse(message, sender).then(sendResponse, () =>
+    if (message?.type === "arm-response-override") {
+      armResponseOverride(message, sender).then(sendResponse, () =>
         sendResponse({ ok: false }),
       );
       return true;
     }
 
-    if (message?.type === "get-mock-response") {
-      sendResponse(getMockResponse(message, sender));
+    if (message?.type === "get-saved-response-override") {
+      sendResponse(getSavedResponseOverride(message, sender));
       return false;
     }
 
-    if (message?.type === "get-mock-status") {
-      if (!isMockPanel(sender, message.tabId)) {
-        sendResponse({ mocks: [] });
+    if (message?.type === "get-response-override-status") {
+      if (!isOverridePanel(sender, message.tabId)) {
+        sendResponse({ overrides: [] });
         return false;
       }
-      getMockStatus(message.tabId).then(sendResponse, () =>
-        sendResponse({ mocks: [] }),
+      getResponseOverrideStatus(message.tabId).then(sendResponse, () =>
+        sendResponse({ overrides: [] }),
       );
       return true;
     }
 
-    if (message?.type === "set-mock-enabled") {
+    if (message?.type === "set-response-override-enabled") {
       const { tabId, token, enabled } = message;
       if (
-        !isMockPanel(sender, tabId) ||
+        !isOverridePanel(sender, tabId) ||
         typeof token !== "string" ||
         typeof enabled !== "boolean"
       ) {
         sendResponse({ ok: false });
         return false;
       }
-      setMockEnabled(tabId, token, enabled).then(sendResponse, () =>
+      setOverrideEnabled(tabId, token, enabled).then(sendResponse, () =>
         sendResponse({ ok: false }),
       );
       return true;
     }
 
-    if (message?.type === "delete-mock") {
+    if (message?.type === "delete-response-override") {
       const { tabId, token } = message;
-      if (!isMockPanel(sender, tabId) || typeof token !== "string") {
+      if (!isOverridePanel(sender, tabId) || typeof token !== "string") {
         sendResponse({ ok: false });
         return false;
       }
-      deleteMock(tabId, token).then(sendResponse, () =>
+      deleteOverride(tabId, token).then(sendResponse, () =>
         sendResponse({ ok: false }),
       );
       return true;
     }
 
-    if (message?.type === "get-reload-mock") {
-      const scope = readMockDocument(sender, extensionId);
+    if (message?.type === "get-reload-override") {
+      const scope = readOverrideDocument(sender, extensionId);
       if (!scope) {
         sendResponse({ rules: [] });
         return false;
       }
-      Promise.resolve(reloadMocks.lookup(scope)).then(sendResponse, () =>
+      Promise.resolve(reloadOverrides.lookup(scope)).then(sendResponse, () =>
         sendResponse({ rules: [] }),
       );
       return true;
     }
 
-    if (message?.type === "mock-reload-readiness") {
-      const scope = readMockDocument(sender, extensionId);
+    if (message?.type === "override-reload-readiness") {
+      const scope = readOverrideDocument(sender, extensionId);
       if (
         !scope ||
         typeof message.token !== "string" ||
@@ -577,23 +583,28 @@ chrome.runtime.onMessage.addListener(
         sendResponse({ ok: false });
         return false;
       }
-      markMockReady(scope, message.token, message.ready, message.revision).then(
+      markOverrideReady(
+        scope,
+        message.token,
+        message.ready,
+        message.revision,
+      ).then(
         (ok) => sendResponse({ ok }),
         () => sendResponse({ ok: false }),
       );
       return true;
     }
 
-    if (message?.type === "mock-reload-consumed") {
-      const scope = readMockDocument(sender, extensionId);
+    if (message?.type === "override-reload-consumed") {
+      const scope = readOverrideDocument(sender, extensionId);
       if (!scope || typeof message.token !== "string") {
         sendResponse({ ok: false });
         return false;
       }
-      Promise.resolve(reloadMocks.consume(scope, message.token)).then(
+      Promise.resolve(reloadOverrides.consume(scope, message.token)).then(
         (ok) => {
           if (ok) {
-            mockReadiness.clear(scope.tabId, message.token);
+            overrideReadiness.clear(scope.tabId, message.token);
             queueCaptureUpdate(scope.tabId, { connections: true });
           }
           sendResponse({ ok });
@@ -613,16 +624,16 @@ chrome.runtime.onMessage.addListener(
 
       const frameId = sender.frameId ?? 0;
       const documentId = sender.documentId ?? null;
-      if (message.payload.eventType === "mock-state") {
+      if (message.payload.eventType === "override-state") {
         const socketKey = makeSocketKey(
           frameId,
           message.payload.id,
           documentId,
         );
-        const ok = updateMockSource(
+        const ok = updateOverrideSource(
           tabId,
           socketKey,
-          message.payload.mockSourceMessageId,
+          message.payload.overrideSourceMessageId,
         );
         sendResponse({ ok });
         return false;
@@ -638,29 +649,29 @@ chrome.runtime.onMessage.addListener(
         record.documentEnded && message.payload.state !== "CLOSED"
           ? { ...message.payload, state: "CLOSED", eventType: record.eventType }
           : message.payload;
-      const mockSourceMessageId =
+      const overrideSourceMessageId =
         (event.state ?? record.state) === "OPEN"
-          ? (record.mockSourceMessageId ?? null)
+          ? (record.overrideSourceMessageId ?? null)
           : null;
 
       socketStore.set(socketKey, {
         ...record,
         ...event,
         history: record.history,
-        savedMocks: record.savedMocks,
+        savedOverrides: record.savedOverrides,
         reloadDocument:
-          readMockDocument(sender, extensionId) ?? record.reloadDocument,
+          readOverrideDocument(sender, extensionId) ?? record.reloadDocument,
         frameId,
         documentId,
         documentEnded: record.documentEnded,
-        mockSourceMessageId,
+        overrideSourceMessageId,
         tabId,
         updatedAt: new Date().toISOString(),
       });
       queueCaptureUpdate(tabId, {
         connections: true,
         socketKey:
-          mockSourceMessageId !== record.mockSourceMessageId
+          overrideSourceMessageId !== record.overrideSourceMessageId
             ? socketKey
             : undefined,
       });
@@ -728,7 +739,7 @@ chrome.runtime.onMessage.addListener(
         return false;
       }
 
-      const { history, savedMocks, reloadDocument, ...details } = socket;
+      const { history, savedOverrides, reloadDocument, ...details } = socket;
       /** @type {CaptureResponses["get-socket-detail"]} */
       const response = {
         socket: {
@@ -747,13 +758,13 @@ chrome.runtime.onMessage.addListener(
         return false;
       }
 
-      const cleared = reloadMocks.clear(message.tabId, true);
+      const cleared = reloadOverrides.clear(message.tabId, true);
       const socketStore = socketsByTab.get(message.tabId);
       socketStore?.forEach((socket, key) => {
         socketStore.set(key, {
           ...socket,
           history: new FrameHistory(),
-          savedMocks: new Map(),
+          savedOverrides: new Map(),
           lastMessageAt: "",
         });
       });
@@ -777,8 +788,8 @@ chrome.webNavigation.onCommitted.addListener((details) => {
   if (details.documentLifecycle && details.documentLifecycle !== "active")
     return;
   if (details.frameId === 0) {
-    mockReadiness.navigate(details.tabId, details.documentId);
-    commitMockPage(reloadMocks, details);
+    overrideReadiness.navigate(details.tabId, details.documentId);
+    commitOverridePage(reloadOverrides, details);
     socketsByTab.set(details.tabId, new Map());
     queueCaptureUpdate(details.tabId, { connections: true });
     return;
@@ -809,21 +820,21 @@ chrome.webNavigation.onCommitted.addListener((details) => {
       ...socket,
       ...close,
       documentEnded: true,
-      mockSourceMessageId: null,
-      savedMocks: new Map(),
+      overrideSourceMessageId: null,
+      savedOverrides: new Map(),
     });
     if (socket.state !== "CLOSED")
       queueCaptureUpdate(details.tabId, {
         connections: true,
-        socketKey: socket.mockSourceMessageId != null ? key : undefined,
+        socketKey: socket.overrideSourceMessageId != null ? key : undefined,
       });
   });
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   socketsByTab.delete(tabId);
-  mockReadiness.clear(tabId);
-  Promise.resolve(reloadMocks.clear(tabId)).catch(() => {
-    console.warn("WAMP Inspector: could not clear the closed tab's mock.");
+  overrideReadiness.clear(tabId);
+  Promise.resolve(reloadOverrides.clear(tabId)).catch(() => {
+    console.warn("WAMP Inspector: could not clear the closed tab's override.");
   });
 });

@@ -8,7 +8,7 @@ const TYPING_INPUTS = new Set([
 ]);
 
 /** @param {HTMLTextAreaElement} body */
-export function bindMockEditorHistory(body) {
+export function bindOverrideEditorHistory(body) {
   function snapshot() {
     return {
       value: body.value,

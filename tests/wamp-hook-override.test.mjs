@@ -17,7 +17,7 @@ const token = "fixture-reload";
 
 function setup(objectPrototype = {}) {
   const messages = [];
-  const mockEvents = [];
+  const overrideEvents = [];
   const reloadArmed = [];
   const reloadConsumed = [];
   const reloadDetached = [];
@@ -77,25 +77,32 @@ function setup(objectPrototype = {}) {
       this.relatedTarget = relatedTarget;
     }
   }
-  let mockChannel;
+  let overrideChannel;
   document.addEventListener(
-    "wamp-inspector:mock-channel",
+    "wamp-inspector:override-channel",
     (event) => {
-      mockChannel = event.relatedTarget;
-      mockChannel.addEventListener("wamp-inspector:mock-state", (status) => {
-        mockEvents.push(JSON.parse(getDetail.call(status)));
-      });
-      mockChannel.addEventListener("wamp-inspector:reload-armed", (event) => {
-        reloadArmed.push(JSON.parse(getDetail.call(event)));
-      });
-      mockChannel.addEventListener(
+      overrideChannel = event.relatedTarget;
+      overrideChannel.addEventListener(
+        "wamp-inspector:override-state",
+        (status) => {
+          overrideEvents.push(JSON.parse(getDetail.call(status)));
+        },
+      );
+      overrideChannel.addEventListener(
+        "wamp-inspector:reload-armed",
+        (event) => {
+          reloadArmed.push(JSON.parse(getDetail.call(event)));
+        },
+      );
+      overrideChannel.addEventListener(
         "wamp-inspector:reload-consumed",
         (event) => {
           reloadConsumed.push(getDetail.call(event));
         },
       );
-      mockChannel.addEventListener("wamp-inspector:reload-detached", (event) =>
-        reloadDetached.push(getDetail.call(event)),
+      overrideChannel.addEventListener(
+        "wamp-inspector:reload-detached",
+        (event) => reloadDetached.push(getDetail.call(event)),
       );
     },
     { once: true },
@@ -147,7 +154,7 @@ function setup(objectPrototype = {}) {
     const event = new MessageEvent("message", {
       data: {
         source: "wamp-inspector-control",
-        type: "arm-mock-response",
+        type: "arm-response-override",
         payload: {
           commandId: "page-generated",
           socketId: call.socketId,
@@ -161,7 +168,7 @@ function setup(objectPrototype = {}) {
   }
 
   function arm(call, result, resultBody, reloadToken) {
-    return !mockChannel.dispatchEvent(
+    return !overrideChannel.dispatchEvent(
       new CustomEvent("wamp-inspector:arm", {
         cancelable: true,
         detail: JSON.stringify([
@@ -179,8 +186,8 @@ function setup(objectPrototype = {}) {
   }
 
   function restore(rule) {
-    return !mockChannel.dispatchEvent(
-      new CustomEvent("wamp-inspector:restore-mock", {
+    return !overrideChannel.dispatchEvent(
+      new CustomEvent("wamp-inspector:restore-override", {
         cancelable: true,
         detail: JSON.stringify(rule),
       }),
@@ -206,7 +213,7 @@ function setup(objectPrototype = {}) {
     reloadConsumed,
     reloadDetached,
     send,
-    mockEvents,
+    overrideEvents,
     messages,
     WindowWebSocket: window.WebSocket,
   };
@@ -233,35 +240,35 @@ test("reports the armed sample until its matching CALL completes or the socket c
 
   assert.equal(hook.arm(first.call, first.result), true);
   assert.equal(hook.arm(other.call, first.result), false);
-  assert.deepEqual(hook.mockEvents, [
+  assert.deepEqual(hook.overrideEvents, [
     [first.call.socketId, first.call.messageId],
   ]);
   assert.equal(hook.arm(other.call, other.result), true);
   hook.send(socket, 3);
   assert.equal(
-    hook.receive(socket, [50, 3, {}, ["unrelated"]]).capture.mocked,
+    hook.receive(socket, [50, 3, {}, ["unrelated"]]).capture.overridden,
     undefined,
   );
   hook.send(socket, 4, otherTopic);
   hook.receive(socket, [50, 4, { progress: true }, ["progress"]]);
-  assert.deepEqual(hook.mockEvents.at(-1), [
+  assert.deepEqual(hook.overrideEvents.at(-1), [
     other.call.socketId,
     other.call.messageId,
   ]);
   const final = hook.receive(socket, [50, 4, {}, ["matched"]]).capture;
-  assert.equal(final.mocked, true);
-  assert.deepEqual(hook.mockEvents.at(-1), [other.call.socketId, null]);
+  assert.equal(final.overridden, true);
+  assert.deepEqual(hook.overrideEvents.at(-1), [other.call.socketId, null]);
 
   assert.equal(hook.arm(other.call, other.result), true);
   hook.send(socket, 5, otherTopic);
   hook.receive(socket, [8, 48, 5, {}, "wamp.error.runtime_error"]);
-  assert.deepEqual(hook.mockEvents.at(-1), [other.call.socketId, null]);
+  assert.deepEqual(hook.overrideEvents.at(-1), [other.call.socketId, null]);
 
   assert.equal(hook.arm(first.call, first.result), true);
   socket.close();
   assert.equal(hook.messages.at(-1).payload.eventType, "close");
   assert.equal(
-    hook.messages.some(({ payload }) => "mockSourceMessageId" in payload),
+    hook.messages.some(({ payload }) => "overrideSourceMessageId" in payload),
     false,
   );
 });
@@ -308,7 +315,7 @@ test("preserves an armed rule's canonical source until a genuinely terminal repl
   );
 });
 
-test("a persistent mock substitutes matching results until disabled and ignores older enable messages", () => {
+test("a persistent override substitutes matching results until disabled and ignores older enable messages", () => {
   const hook = setup();
   const socket = openSocket(hook, "wamp.2.json", `${endpoint}/replacement`);
   const rule = {
@@ -316,7 +323,7 @@ test("a persistent mock substitutes matching results until disabled and ignores 
     endpoint,
     procedure,
     topic,
-    resultBody: '[["mock"]]',
+    resultBody: '[["override"]]',
     persistent: { enabled: true, revision: 0 },
   };
   assert.equal(hook.restore(rule), true);
@@ -325,7 +332,7 @@ test("a persistent mock substitutes matching results until disabled and ignores 
     const details = { live: id };
     assert.deepEqual(
       hook.receive(socket, [50, id, details, ["wire"]]).capture.parsed,
-      [50, id, details, ["mock"]],
+      [50, id, details, ["override"]],
     );
   }
   hook.send(socket, 3);
@@ -343,7 +350,7 @@ test("a persistent mock substitutes matching results until disabled and ignores 
   assert.deepEqual(hook.reloadConsumed, []);
 });
 
-function persistentMock(overrides = {}) {
+function persistentOverride(overrides = {}) {
   return {
     token,
     endpoint,
@@ -355,12 +362,12 @@ function persistentMock(overrides = {}) {
   };
 }
 
-test("keeps multiple persistent mocks active and toggles each token independently", () => {
+test("keeps multiple persistent overrides active and toggles each token independently", () => {
   const hook = setup();
   const scores = openSocket(hook);
   const schedule = openSocket(hook, "wamp.2.json", `${endpoint}/replacement`);
-  const scoresRule = persistentMock();
-  const scheduleRule = persistentMock({
+  const scoresRule = persistentOverride();
+  const scheduleRule = persistentOverride({
     token: "fixture-schedule",
     topic: otherTopic,
     resultBody: '[["schedule"]]',
@@ -400,11 +407,11 @@ test("keeps multiple persistent mocks active and toggles each token independentl
 test("disabling a replaced persistent token keeps the current rule for its pair", () => {
   const hook = setup();
   const socket = openSocket(hook);
-  const previous = persistentMock();
+  const previous = persistentOverride();
   assert.equal(hook.restore(previous), true);
   assert.equal(
     hook.restore(
-      persistentMock({ token: "replacement", resultBody: '[["new"]]' }),
+      persistentOverride({ token: "replacement", resultBody: '[["new"]]' }),
     ),
     true,
   );
@@ -425,8 +432,8 @@ test("disabling a replaced persistent token keeps the current rule for its pair"
 test("a trusted BFCache navigation clears every persistent rule and blocks stale updates", () => {
   const hook = setup();
   const socket = openSocket(hook);
-  const first = persistentMock();
-  const second = persistentMock({
+  const first = persistentOverride();
+  const second = persistentOverride({
     token: "fixture-schedule",
     topic: otherTopic,
   });
@@ -435,7 +442,7 @@ test("a trusted BFCache navigation clears every persistent rule and blocks stale
   hook.pageHide({ trusted: false });
   hook.send(socket, 1);
   assert.equal(
-    hook.receive(socket, [50, 1, {}, ["wire"]]).capture.mocked,
+    hook.receive(socket, [50, 1, {}, ["wire"]]).capture.overridden,
     true,
   );
 
@@ -452,7 +459,7 @@ test("a trusted BFCache navigation clears every persistent rule and blocks stale
   }
 });
 
-test("a one-shot mock stays armed when persistent rules arrive and takes precedence once", () => {
+test("a one-shot override stays armed when persistent rules arrive and takes precedence once", () => {
   const hook = setup();
   const socket = openSocket(hook);
   const oneShotToken = "fixture-one-shot";
@@ -466,10 +473,10 @@ test("a one-shot mock stays armed when persistent rules arrive and takes precede
     }),
     true,
   );
-  assert.equal(hook.restore(persistentMock()), true);
+  assert.equal(hook.restore(persistentOverride()), true);
   assert.equal(
     hook.restore(
-      persistentMock({
+      persistentOverride({
         token: "different-topic",
         topic: otherTopic,
         resultBody: '[["other"]]',
@@ -491,7 +498,7 @@ test("a one-shot mock stays armed when persistent rules arrive and takes precede
   assert.deepEqual(hook.reloadConsumed, [oneShotToken]);
 });
 
-test("applies a manually armed one-shot mock to the next matching CALL on any socket", () => {
+test("applies a manually armed one-shot override to the next matching CALL on any socket", () => {
   const hook = setup();
   const source = openSocket(hook);
   const replacement = openSocket(
@@ -528,10 +535,10 @@ test("applies a manually armed one-shot mock to the next matching CALL on any so
     details,
     ["wire"],
   ]);
-  assert.equal(capture.mocked, true);
+  assert.equal(capture.overridden, true);
   assert.deepEqual(capture.parsed, expected);
   assert.deepEqual(JSON.parse(event.data), expected);
-  assert.deepEqual(hook.mockEvents.at(-1), [sample.call.socketId, null]);
+  assert.deepEqual(hook.overrideEvents.at(-1), [sample.call.socketId, null]);
 
   hook.send(source, 22);
   const next = [50, 22, {}, ["next matching result"]];
@@ -553,27 +560,27 @@ test("restores one rule across sockets and uses the new CALL and RESULT details"
   const competing = openSocket(hook);
   hook.send(unsupported, 1);
   assert.equal(
-    hook.receive(unsupported, [50, 1, {}, ["real"]]).capture.mocked,
+    hook.receive(unsupported, [50, 1, {}, ["real"]]).capture.overridden,
     undefined,
   );
   hook.send(socket, 2, otherTopic);
   hook.send(socket, 3, topic, procedure + ".other");
   for (const id of [2, 3]) {
     assert.equal(
-      hook.receive(socket, [50, id, {}, ["unrelated"]]).capture.mocked,
+      hook.receive(socket, [50, id, {}, ["unrelated"]]).capture.overridden,
       undefined,
     );
   }
   hook.send(socket, 4);
   hook.send(competing, 1);
   assert.equal(
-    hook.receive(competing, [50, 1, {}, ["competing"]]).capture.mocked,
+    hook.receive(competing, [50, 1, {}, ["competing"]]).capture.overridden,
     undefined,
   );
   const details = { live: true };
   const { capture, event } = hook.receive(socket, [50, 4, details, ["real"]]);
   const expected = [50, 4, details, ["reload"], { score: 44 }];
-  assert.equal(capture.mocked, true);
+  assert.equal(capture.overridden, true);
   assert.equal(event.isTrusted, true);
   assert.deepEqual(capture.parsed, expected);
   assert.deepEqual(JSON.parse(event.data), expected);
@@ -581,7 +588,7 @@ test("restores one rule across sockets and uses the new CALL and RESULT details"
   assert.equal(hook.restore(rule), false);
   hook.send(competing, 2);
   assert.equal(
-    hook.receive(competing, [50, 2, {}, ["after"]]).capture.mocked,
+    hook.receive(competing, [50, 2, {}, ["after"]]).capture.overridden,
     undefined,
   );
   assert.deepEqual(
@@ -622,7 +629,7 @@ test("claims a restored one-shot without inheriting page defaults", () => {
   assert.deepEqual(hook.reloadConsumed, [token]);
 });
 
-test("a new manual mock replaces an unclaimed restored mock on the same endpoint", () => {
+test("a new manual override replaces an unclaimed restored override on the same endpoint", () => {
   const hook = setup();
   const socket = openSocket(hook);
   const sample = captureSample(hook, socket);
@@ -636,7 +643,7 @@ test("a new manual mock replaces an unclaimed restored mock on the same endpoint
   assert.equal(hook.arm(sample.call, sample.result), true);
   hook.send(socket, 2);
   assert.equal(
-    hook.receive(socket, [50, 2, {}, ["real"]]).capture.mocked,
+    hook.receive(socket, [50, 2, {}, ["real"]]).capture.overridden,
     true,
   );
 
@@ -646,7 +653,7 @@ test("a new manual mock replaces an unclaimed restored mock on the same endpoint
   assert.deepEqual(hook.reloadConsumed, []);
 });
 
-test("a late restore never moves a one-shot mock past a terminal startup reply", () => {
+test("a late restore never moves a one-shot override past a terminal startup reply", () => {
   for (const terminal of [
     [50, 1, {}, ["real startup reply"]],
     [8, 48, 1, {}, "fixture.startup_error"],
@@ -657,7 +664,7 @@ test("a late restore never moves a one-shot mock past a terminal startup reply",
     assert.deepEqual(hook.receive(socket, terminal).capture.parsed, terminal);
     assert.equal(
       hook.restore(
-        persistentMock({ token: "fixture-schedule", topic: otherTopic }),
+        persistentOverride({ token: "fixture-schedule", topic: otherTopic }),
       ),
       true,
     );
@@ -721,12 +728,12 @@ test("reuses only the captured body on the first matching real final result", ()
 
   hook.send(socket, 2, otherTopic);
   assert.equal(
-    hook.receive(socket, [50, 2, {}, ["other topic"]]).capture.mocked,
+    hook.receive(socket, [50, 2, {}, ["other topic"]]).capture.overridden,
     undefined,
   );
   hook.send(socket, 3, topic, "/fixture#differentProcedure");
   assert.equal(
-    hook.receive(socket, [50, 3, {}, ["other procedure"]]).capture.mocked,
+    hook.receive(socket, [50, 3, {}, ["other procedure"]]).capture.overridden,
     undefined,
   );
   const matching = hook.send(socket, 4);
@@ -737,13 +744,13 @@ test("reuses only the captured body on the first matching real final result", ()
   assert.deepEqual(partial.parsed, progressive);
   assert.equal(hook.arm(matching, partial), false);
   assert.equal(
-    hook.receive(socket, [50, 5, {}, ["later call"]]).capture.mocked,
+    hook.receive(socket, [50, 5, {}, ["later call"]]).capture.overridden,
     undefined,
   );
   const live = [50, 4, { live: true, progress: false }, ["original"]];
   const { capture, event } = hook.receive(socket, live);
   const expected = [50, 4, live[2], ["sample"], { score: 10 }];
-  assert.equal(capture.mocked, true);
+  assert.equal(capture.overridden, true);
   assert.deepEqual(capture.parsed, expected);
   assert.equal(deliveries.at(-1), event);
   assert.equal(deliveries.at(-1).isTrusted, true);
@@ -755,7 +762,7 @@ test("reuses only the captured body on the first matching real final result", ()
 
   hook.send(socket, 6);
   assert.equal(
-    hook.receive(socket, [50, 6, {}, ["unchanged"]]).capture.mocked,
+    hook.receive(socket, [50, 6, {}, ["unchanged"]]).capture.overridden,
     undefined,
   );
   assert.equal(hook.arm(sample.call, capture), false);
@@ -783,7 +790,7 @@ test("applies an edited body once without overwriting the captured response", ()
   const details = { live: true };
   const { capture, event } = hook.receive(socket, [50, 3, details, ["live"]]);
   const expected = [50, 3, details, ...body];
-  assert.equal(capture.mocked, true);
+  assert.equal(capture.overridden, true);
   assert.deepEqual(capture.parsed, expected);
   assert.deepEqual(JSON.parse(event.data), expected);
 
@@ -859,7 +866,7 @@ test("keeps errors and scripted events unchanged and consumes the rule on a real
 
   hook.send(socket, 3);
   assert.equal(
-    hook.receive(socket, [50, 3, {}, ["unchanged"]]).capture.mocked,
+    hook.receive(socket, [50, 3, {}, ["unchanged"]]).capture.overridden,
     undefined,
   );
 });
@@ -881,17 +888,17 @@ test("validates samples on their original WAMP JSON socket and matches absent to
 
   hook.send(otherSocket, 2);
   assert.equal(
-    hook.receive(otherSocket, [50, 2, {}, ["other socket"]]).capture.mocked,
+    hook.receive(otherSocket, [50, 2, {}, ["other socket"]]).capture.overridden,
     undefined,
   );
   hook.send(socket, 2);
   assert.equal(
-    hook.receive(socket, [50, 2, {}, ["topic present"]]).capture.mocked,
+    hook.receive(socket, [50, 2, {}, ["topic present"]]).capture.overridden,
     undefined,
   );
   hook.send(otherSocket, 3, null);
   assert.equal(
-    hook.receive(otherSocket, [50, 3, {}, ["no topic"]]).capture.mocked,
+    hook.receive(otherSocket, [50, 3, {}, ["no topic"]]).capture.overridden,
     true,
   );
 
@@ -926,7 +933,7 @@ test("preserves a sample with no optional body and continues sending non-JSON da
   hook.send(socket, 2);
   const frame = [50, 2, { live: true }, ["live"], { value: true }];
   const { capture } = hook.receive(socket, frame);
-  assert.equal(capture.mocked, true);
+  assert.equal(capture.overridden, true);
   assert.deepEqual(capture.parsed, [50, 2, frame[2]]);
   assert.equal(socket.sent[1], "unrelated text");
 });
@@ -941,11 +948,11 @@ test("passes through the original event when its data cannot be changed", () => 
   const { capture, event } = hook.receive(socket, frame, { extensible: false });
   assert.deepEqual(capture.parsed, frame);
   assert.deepEqual(JSON.parse(event.data), frame);
-  assert.equal(capture.mocked, undefined);
+  assert.equal(capture.overridden, undefined);
 
   hook.send(socket, 3);
   assert.equal(
-    hook.receive(socket, [50, 3, {}, ["unchanged"]]).capture.mocked,
+    hook.receive(socket, [50, 3, {}, ["unchanged"]]).capture.overridden,
     undefined,
   );
 });

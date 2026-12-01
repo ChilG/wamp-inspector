@@ -7,7 +7,7 @@ import {
 
 const selectedProcedure = "demo.success";
 const selectedTopic = "score.live";
-const editedBody = [["edited-fixture-result"], { wire: "mock-only" }];
+const editedBody = [["edited-fixture-result"], { wire: "override-only" }];
 const hello = [1, "fixture", { roles: { caller: {} } }];
 
 function wireResult(id: number) {
@@ -69,7 +69,7 @@ async function openCallReply(
   );
 }
 
-async function openMockEditor(
+async function openOverrideEditor(
   inspect: InspectPanel,
   expectedBody: unknown[] = wireResult(1).slice(3),
   id = 1,
@@ -79,16 +79,19 @@ async function openMockEditor(
   await expect
     .poll(() =>
       inspect<string>(`(() => {
-        const button = document.querySelector('#mock-response-open');
+        const button = document.querySelector('#response-override-open');
         return button?.checkVisibility() && !button.disabled ? button.textContent.trim() : '';
       })()`),
     )
-    .toBe("Use as mock");
-  await inspect("document.querySelector('#mock-response-open').click()", true);
+    .toBe("Override response");
+  await inspect(
+    "document.querySelector('#response-override-open').click()",
+    true,
+  );
   await expect
     .poll(() =>
       inspect<unknown[]>(`(() => {
-        const editor = document.querySelector('#mock-response-body');
+        const editor = document.querySelector('#response-override-body');
         return editor?.closest('#message-inspector') && editor.checkVisibility()
           ? JSON.parse(editor.value) : null;
       })()`),
@@ -124,7 +127,7 @@ async function expectDraftMatch(
   await expect
     .poll(() =>
       inspect(`(() => {
-        const editor = document.querySelector('#mock-response-body');
+        const editor = document.querySelector('#response-override-body');
         return {
           count: document.querySelector('#payload-match-count')?.textContent,
           selected: editor.value.slice(editor.selectionStart, editor.selectionEnd),
@@ -134,9 +137,9 @@ async function expectDraftMatch(
     .toEqual({ count, selected });
 }
 
-function fillMockEditor(inspect: InspectPanel, text: string) {
+function fillOverrideEditor(inspect: InspectPanel, text: string) {
   return inspect(`(() => {
-    const body = document.querySelector('#mock-response-body');
+    const body = document.querySelector('#response-override-body');
     body.focus();
     body.value = ${JSON.stringify(text)};
     body.setSelectionRange(body.value.length, body.value.length);
@@ -144,20 +147,25 @@ function fillMockEditor(inspect: InspectPanel, text: string) {
   })()`);
 }
 
-async function applyMock(inspect: InspectPanel) {
-  await inspect("document.querySelector('#mock-response-apply').click()", true);
+async function applyOverride(inspect: InspectPanel) {
+  await inspect(
+    "document.querySelector('#response-override-apply').click()",
+    true,
+  );
   await expectPreview(inspect, true);
   await expect
     .poll(() =>
-      inspect("document.querySelector('#mock-response-status')?.textContent"),
+      inspect(
+        "document.querySelector('#response-override-status')?.textContent",
+      ),
     )
-    .toContain("Next matching CALL");
+    .toContain("The next matching CALL");
 }
 
-async function expectMockBadge(
+async function expectOverrideBadge(
   inspect: InspectPanel,
   id: number,
-  label: "" | "Mock armed" | "Mocked",
+  label: "" | "Override pending" | "Overridden",
   replyType = "RESULT",
 ) {
   await expect
@@ -165,7 +173,7 @@ async function expectMockBadge(
       inspect(`(() => {
         const call = ${findCallRow(id)};
         if (call?.querySelector('.latency')?.title !== ${JSON.stringify(replyType)}) return null;
-        const badge = call.querySelector('.mock-badge');
+        const badge = call.querySelector('.override-badge');
         return badge?.checkVisibility() ? badge.textContent.trim() : '';
       })()`),
     )
@@ -189,43 +197,43 @@ function readOpenReply(inspect: InspectPanel) {
   );
 }
 
-async function expectSavedMock(inspect: InspectPanel) {
+async function expectSavedOverride(inspect: InspectPanel) {
   await expect
     .poll(() =>
       inspect(`(() => {
-        const section = document.querySelector('#saved-mock-response');
+        const section = document.querySelector('#saved-override-payload');
         return section?.checkVisibility()
           ? section.querySelector('header')?.textContent ?? ''
           : '';
       })()`),
     )
-    .toContain("Mock response");
+    .toContain("Override payload");
   await expect
-    .poll(() => readPreviewTree(inspect, "#saved-mock-response"))
+    .poll(() => readPreviewTree(inspect, "#saved-override-payload"))
     .toEqual(editedBody);
   await expect.poll(() => readOpenReply(inspect)).toEqual(wireResult(1));
 }
 
-async function openMockList(inspect: InspectPanel) {
+async function openOverrideList(inspect: InspectPanel) {
   await expect
     .poll(() =>
       inspect(
-        "document.querySelector('#persistent-mocks-summary')?.checkVisibility()",
+        "document.querySelector('#persistent-overrides-summary')?.checkVisibility()",
       ),
     )
     .toBe(true);
   await inspect(
     `(() => {
-    const details = document.querySelector('#persistent-mocks');
+    const details = document.querySelector('#persistent-overrides');
     if (!details.open) details.querySelector('summary').click();
   })()`,
     true,
   );
 }
 
-function mockRow(topic: string) {
-  return `[...document.querySelectorAll('#persistent-mock-list > li')].find(
-    (item) => item.querySelector('.persistent-mock-target').textContent.endsWith(${JSON.stringify(` · ${topic}`)}))`;
+function overrideRow(topic: string) {
+  return `[...document.querySelectorAll('#persistent-override-list > li')].find(
+    (item) => item.querySelector('.persistent-override-target').textContent.endsWith(${JSON.stringify(` · ${topic}`)}))`;
 }
 
 async function expectToggle(
@@ -233,34 +241,37 @@ async function expectToggle(
   topic: string,
   enabled: boolean,
 ) {
-  await openMockList(inspect);
+  await openOverrideList(inspect);
   await expect
     .poll(() =>
       inspect(`(() => {
-      const item = ${mockRow(topic)};
-      const button = item?.querySelector('.persistent-mock-toggle');
+      const item = ${overrideRow(topic)};
+      const button = item?.querySelector('.persistent-override-toggle');
       return button?.checkVisibility() && button.getAttribute('aria-disabled') !== 'true'
         ? { label: button.textContent.trim(), enabled: item.hasAttribute('data-enabled') }
         : null;
     })()`),
     )
-    .toEqual({ label: enabled ? "Disable mock" : "Enable mock", enabled });
+    .toEqual({
+      label: enabled ? "Disable override" : "Enable override",
+      enabled,
+    });
 }
 
-function toggleMock(inspect: InspectPanel, topic: string) {
+function toggleOverride(inspect: InspectPanel, topic: string) {
   return inspect(
-    `(${mockRow(topic)}).querySelector('.persistent-mock-toggle').click()`,
+    `(${overrideRow(topic)}).querySelector('.persistent-override-toggle').click()`,
     true,
   );
 }
 
-test("finds, formats, and undoes edits in mock JSON with keyboard shortcuts", async () => {
+test("finds, formats, and undoes edits in override JSON with keyboard shortcuts", async () => {
   test.setTimeout(45_000);
   await withInspector(async ({ app, inspect, frontend }) => {
     await sendCall(app, 1);
-    await openMockEditor(inspect);
+    await openOverrideEditor(inspect);
 
-    const editor = "#mock-response-body";
+    const editor = "#response-override-body";
     const find = "#payload-query";
     const query = "edited-fixture-result";
     const read = () =>
@@ -342,8 +353,10 @@ test("finds, formats, and undoes edits in mock JSON with keyboard shortcuts", as
     await expect.poll(matchCount).toBe("1 / 1");
 
     await press("z", meta);
-    await inspect("document.querySelector('#mock-response-cancel').click()");
-    await openMockEditor(inspect);
+    await inspect(
+      "document.querySelector('#response-override-cancel').click()",
+    );
+    await openOverrideEditor(inspect);
     await press("z", meta | shift);
     await expect.poll(read).toEqual([original, query]);
 
@@ -358,7 +371,9 @@ test("finds, formats, and undoes edits in mock JSON with keyboard shortcuts", as
     await expect.poll(read).toEqual(["[[", query]);
     await expect
       .poll(() =>
-        inspect("document.querySelector('#mock-response-error').textContent"),
+        inspect(
+          "document.querySelector('#response-override-error').textContent",
+        ),
       )
       .toBe("Enter valid JSON.");
     await press("z", ctrl);
@@ -373,7 +388,7 @@ test("finds, formats, and undoes edits in mock JSON with keyboard shortcuts", as
     await press("y", ctrl);
     await expect.poll(read).toEqual([replacementText, query]);
 
-    await applyMock(inspect);
+    await applyOverride(inspect);
     await sendCall(app, 2);
     await expect(app.getByRole("log", { name: "Reply frame" })).toHaveText(
       JSON.stringify([...wireResult(2).slice(0, 3), ...replacement]),
@@ -381,13 +396,13 @@ test("finds, formats, and undoes edits in mock JSON with keyboard shortcuts", as
   });
 });
 
-test("finds, saves, and reuses an edited one-shot mock in JSON preview", async () => {
+test("finds, saves, and reuses an edited one-shot override in JSON preview", async () => {
   test.setTimeout(45_000);
   await withInspector(async ({ fixture, page, app, inspect, frontend }) => {
     const reply = app.getByRole("log", { name: "Reply frame" });
     await sendCall(app, 1);
     await expect(reply).toHaveText(JSON.stringify(wireResult(1)));
-    await expectMockBadge(inspect, 1, "");
+    await expectOverrideBadge(inspect, 1, "");
     await openCallReply(inspect, 1);
     await findPayloadText(inspect, "SERVER-1");
     await expect
@@ -395,9 +410,9 @@ test("finds, saves, and reuses an edited one-shot mock in JSON preview", async (
         inspect("document.querySelector('#payload-match-count')?.textContent"),
       )
       .toBe("1 / 1");
-    await openMockEditor(inspect);
+    await openOverrideEditor(inspect);
     await expectDraftMatch(inspect, "1 / 1", "server-1");
-    await fillMockEditor(
+    await fillOverrideEditor(
       inspect,
       JSON.stringify([["server-1", "server-10"], { wire: 1 }], null, 2),
     );
@@ -410,7 +425,7 @@ test("finds, saves, and reuses an edited one-shot mock in JSON preview", async (
     await expect
       .poll(() =>
         inspect(`(() => {
-          const editor = document.querySelector('#mock-response-body');
+          const editor = document.querySelector('#response-override-body');
           return editor.value.slice(editor.selectionStart, editor.selectionEnd + 1);
         })()`),
       )
@@ -424,85 +439,104 @@ test("finds, saves, and reuses an edited one-shot mock in JSON preview", async (
     })()`);
     await expectDraftMatch(inspect, "1 / 2", "server-1");
     await page.bringToFront();
-    await captureDevTools(frontend, "wamp-mock-editor.png");
+    await captureDevTools(frontend, "wamp-override-editor.png");
     await inspect(
-      "document.querySelector('#mock-response-cancel').click()",
+      "document.querySelector('#response-override-cancel').click()",
       true,
     );
     await expectPreview(inspect, true);
-    await expectMockBadge(inspect, 1, "");
+    await expectOverrideBadge(inspect, 1, "");
     await expect
       .poll(() =>
-        inspect("document.querySelector('#mock-response-status')?.textContent"),
+        inspect(
+          "document.querySelector('#response-override-status')?.textContent",
+        ),
       )
-      .not.toContain("Next matching CALL");
-    await openMockEditor(inspect);
-    await applyMock(inspect);
-    await expectMockBadge(inspect, 1, "Mock armed");
+      .not.toContain("The next matching CALL");
+    await openOverrideEditor(inspect);
+    await applyOverride(inspect);
+    await expectOverrideBadge(inspect, 1, "Override pending");
+    const typeWidth = "--message-column-type";
+    await inspect(
+      `document.querySelector('.stream').style.setProperty('${typeWidth}', '64px')`,
+    );
+    await expect
+      .poll(() =>
+        inspect(`(() => {
+          const type = (${findCallRow(1)}).querySelector('.message-kind');
+          const badge = type.querySelector('.override-badge');
+          return badge.getBoundingClientRect().right - type.getBoundingClientRect().right;
+        })()`),
+      )
+      .toBeLessThanOrEqual(0);
+    await captureDevTools(frontend, "wamp-override-narrow-type.png");
+    await inspect(
+      `document.querySelector('.stream').style.removeProperty('${typeWidth}')`,
+    );
 
     await sendCall(app, 2, selectedTopic, selectedProcedure, "error");
     await expect(reply).toHaveText(
       JSON.stringify([8, 48, 2, {}, "fixture.failed"]),
     );
-    await expectMockBadge(inspect, 1, "");
-    await expectMockBadge(inspect, 2, "", "ERROR");
+    await expectOverrideBadge(inspect, 1, "");
+    await expectOverrideBadge(inspect, 2, "", "ERROR");
     await sendCall(app, 3);
     await expect(reply).toHaveText(JSON.stringify(wireResult(3)));
-    await openMockEditor(inspect);
-    await fillMockEditor(inspect, "{");
+    await openOverrideEditor(inspect);
+    await fillOverrideEditor(inspect, "{");
     await inspect(
-      "document.querySelector('#mock-response-apply').click()",
+      "document.querySelector('#response-override-apply').click()",
       true,
     );
     await expect
       .poll(() =>
         inspect<string>(`(() => {
-          const error = document.querySelector('#mock-response-error');
+          const error = document.querySelector('#response-override-error');
           return error?.checkVisibility() ? error.textContent.trim() : '';
         })()`),
       )
       .toBeTruthy();
-    await fillMockEditor(inspect, JSON.stringify(editedBody));
-    await applyMock(inspect);
-    await expectMockBadge(inspect, 1, "Mock armed");
-    await expectSavedMock(inspect);
-    await findPayloadText(inspect, "mock-only");
+    await fillOverrideEditor(inspect, JSON.stringify(editedBody));
+    await applyOverride(inspect);
+    await expectOverrideBadge(inspect, 1, "Override pending");
+    await expectSavedOverride(inspect);
+    await findPayloadText(inspect, "override-only");
     await expect
       .poll(() =>
         inspect(
-          "document.querySelector('#saved-mock-response mark')?.textContent",
+          "document.querySelector('#saved-override-payload mark')?.textContent",
         ),
       )
-      .toBe("mock-only");
+      .toBe("override-only");
     expect(fixture.calls).toHaveLength(4);
     await inspect("document.querySelector('#expand-inspector').click()", true);
     await inspect("document.querySelector('#payload-contents').scrollTop = 0");
     await page.bringToFront();
-    await captureDevTools(frontend, "wamp-mock-saved.png");
+    await captureDevTools(frontend, "wamp-override-saved.png");
     await inspect("document.querySelector('#expand-inspector').click()", true);
 
     await inspect("document.querySelector('#close-inspector').click()", true);
     await expectPreview(inspect, false);
-    await openMockEditor(inspect, editedBody);
-    await fillMockEditor(inspect, JSON.stringify([["discarded draft"]]));
+    await openOverrideEditor(inspect, editedBody);
+    await fillOverrideEditor(inspect, JSON.stringify([["discarded draft"]]));
     await inspect(
-      "document.querySelector('#mock-response-cancel').click()",
+      "document.querySelector('#response-override-cancel').click()",
       true,
     );
-    await expectSavedMock(inspect);
+    await expectSavedOverride(inspect);
 
     await sendCall(app, 4, "score.pre_match");
     await expect(reply).toHaveText(JSON.stringify(wireResult(4)));
-    await expectMockBadge(inspect, 4, "");
+    await expectOverrideBadge(inspect, 4, "");
     await sendCall(app, 5, selectedTopic, "demo.other");
     await expect(reply).toHaveText(JSON.stringify(wireResult(5)));
-    await expectMockBadge(inspect, 5, "");
-    await expectMockBadge(inspect, 1, "Mock armed");
+    await expectOverrideBadge(inspect, 5, "");
+    await expectOverrideBadge(inspect, 1, "Override pending");
 
     await sendCall(app, 6, selectedTopic, selectedProcedure, "hold");
     await expect.poll(() => fixture?.calls.length).toBe(7);
     await expect(reply).toBeEmpty();
-    await expectMockBadge(inspect, 1, "Mock armed");
+    await expectOverrideBadge(inspect, 1, "Override pending");
     expect(fixture.replies).toHaveLength(6);
     fixture.release(6);
 
@@ -510,34 +544,34 @@ test("finds, saves, and reuses an edited one-shot mock in JSON preview", async (
     await expect(reply).toHaveText(JSON.stringify(replay));
     await expect(reply).toHaveAttribute("data-trusted", "true");
     expect(fixture.replies.at(-1)).toEqual(wireResult(6));
-    await expectMockBadge(inspect, 1, "");
-    await expectMockBadge(inspect, 6, "Mocked");
+    await expectOverrideBadge(inspect, 1, "");
+    await expectOverrideBadge(inspect, 6, "Overridden");
     await openCallReply(inspect, 6);
     await expect
       .poll(() =>
         inspect("document.querySelector('#payload-contents')?.textContent"),
       )
-      .toContain("Mocked");
+      .toContain("Overridden");
     await expect.poll(() => readOpenReply(inspect)).toEqual(replay);
     await page.bringToFront();
-    await captureDevTools(frontend, "wamp-mock-response.png");
+    await captureDevTools(frontend, "wamp-override-response.png");
 
     await sendCall(app, 7);
     await expect(reply).toHaveText(JSON.stringify(wireResult(7)));
-    await expectMockBadge(inspect, 7, "");
+    await expectOverrideBadge(inspect, 7, "");
 
     await openCallReply(inspect, 1);
-    await expectSavedMock(inspect);
-    await openMockEditor(inspect, editedBody);
-    await applyMock(inspect);
-    await expectMockBadge(inspect, 1, "Mock armed");
+    await expectSavedOverride(inspect);
+    await openOverrideEditor(inspect, editedBody);
+    await applyOverride(inspect);
+    await expectOverrideBadge(inspect, 1, "Override pending");
     await sendCall(app, 8);
     await expect(reply).toHaveText(
       JSON.stringify([50, 8, { sequence: 8 }, ...editedBody]),
     );
     expect(fixture.replies.at(-1)).toEqual(wireResult(8));
-    await expectMockBadge(inspect, 8, "Mocked");
-    await expectMockBadge(inspect, 1, "");
+    await expectOverrideBadge(inspect, 8, "Overridden");
+    await expectOverrideBadge(inspect, 1, "");
 
     const matching = {
       procedure: selectedProcedure,
@@ -571,8 +605,8 @@ test("finds, saves, and reuses an edited one-shot mock in JSON preview", async (
 for (const restart of [false, true]) {
   test(
     restart
-      ? "uses an armed mock once after the extension service worker restarts"
-      : "uses an armed mock once after Football changes both document URLs",
+      ? "uses an armed override once after the extension service worker restarts"
+      : "uses an armed override once after Football changes both document URLs",
     async () => {
       test.setTimeout(45_000);
       const startupCallId = 101;
@@ -587,10 +621,10 @@ for (const restart of [false, true]) {
           await sendCall(app, 1);
           await expect(reply).toHaveText(JSON.stringify(wireResult(1)));
 
-          await openMockEditor(inspect);
-          await fillMockEditor(inspect, JSON.stringify(editedBody));
-          await applyMock(inspect);
-          await expectMockBadge(inspect, 1, "Mock armed");
+          await openOverrideEditor(inspect);
+          await fillOverrideEditor(inspect, JSON.stringify(editedBody));
+          await applyOverride(inspect);
+          await expectOverrideBadge(inspect, 1, "Override pending");
           expect(fixture.connectionCount).toBe(1);
           expect(fixture.calls).toHaveLength(2);
 
@@ -611,13 +645,15 @@ for (const restart of [false, true]) {
           await expect(reply).toHaveAttribute("data-trusted", "true");
           expect(fixture.connectionCount).toBe(2);
           expect(fixture.replies.at(-1)).toEqual(wireResult(startupCallId));
-          await expectMockBadge(inspect, startupCallId, "Mocked");
+          await expectOverrideBadge(inspect, startupCallId, "Overridden");
           await openCallReply(inspect, startupCallId);
           await expect.poll(() => readOpenReply(inspect)).toEqual(replay);
           await page.bringToFront();
           await captureDevTools(
             frontend,
-            restart ? "wamp-mock-worker-restart.png" : "wamp-mock-reload.png",
+            restart
+              ? "wamp-override-worker-restart.png"
+              : "wamp-override-reload.png",
           );
 
           if (restart) await restartWorker();
@@ -625,7 +661,7 @@ for (const restart of [false, true]) {
           await expect(reply).toHaveText(
             JSON.stringify(wireResult(startupCallId)),
           );
-          await expectMockBadge(inspect, startupCallId, "");
+          await expectOverrideBadge(inspect, startupCallId, "");
           expect(fixture.connectionCount).toBe(3);
 
           expect(fixture.calls).toEqual([
@@ -648,7 +684,7 @@ for (const restart of [false, true]) {
   );
 }
 
-test("shows a mock ready after reload until a matching Topic arrives", async () => {
+test("shows a ready override after reload until a matching topic arrives", async () => {
   test.setTimeout(45_000);
   const startupCallId = 101;
   const startupTopic = "score.pre_match";
@@ -658,30 +694,30 @@ test("shows a mock ready after reload until a matching Topic arrives", async () 
       const reply = app.getByRole("log", { name: "Reply frame" });
       await sendCall(app, 1);
       await expect(reply).toHaveText(JSON.stringify(wireResult(1)));
-      await openMockEditor(inspect);
-      await fillMockEditor(inspect, JSON.stringify(editedBody));
-      await applyMock(inspect);
-      await expectMockBadge(inspect, 1, "Mock armed");
+      await openOverrideEditor(inspect);
+      await fillOverrideEditor(inspect, JSON.stringify(editedBody));
+      await applyOverride(inspect);
+      await expectOverrideBadge(inspect, 1, "Override pending");
 
       await page.reload({ waitUntil: "domcontentloaded" });
       await expect(reply).toHaveText(JSON.stringify(wireResult(startupCallId)));
       expect(fixture.connectionCount).toBe(2);
-      await expectMockBadge(inspect, startupCallId, "");
+      await expectOverrideBadge(inspect, startupCallId, "");
       await expect
         .poll(() =>
           inspect(`(() => {
-            const status = document.querySelector('#pending-mock-status');
+            const status = document.querySelector('#pending-override-status');
             return status?.checkVisibility() ? status.textContent : '';
           })()`),
         )
         .toEqual(
           expect.stringMatching(
-            /Mock ready · Waiting for matching CALL[\s\S]*demo\.success[\s\S]*score\.live/,
+            /Override ready · Waiting for matching CALL[\s\S]*demo\.success[\s\S]*score\.live/,
           ),
         );
       expect(fixture.calls).toHaveLength(4);
       await page.bringToFront();
-      await captureDevTools(frontend, "wamp-mock-pending.png");
+      await captureDevTools(frontend, "wamp-override-pending.png");
 
       await sendCall(app, matchingCallId);
       const replay = [
@@ -692,12 +728,12 @@ test("shows a mock ready after reload until a matching Topic arrives", async () 
       ];
       await expect(reply).toHaveText(JSON.stringify(replay));
       await expect(reply).toHaveAttribute("data-trusted", "true");
-      await expectMockBadge(inspect, matchingCallId, "Mocked");
-      await expectMockBadge(inspect, startupCallId, "");
+      await expectOverrideBadge(inspect, matchingCallId, "Overridden");
+      await expectOverrideBadge(inspect, startupCallId, "");
       await expect
         .poll(() =>
           inspect(
-            "Boolean(document.querySelector('#pending-mock-status')?.checkVisibility())",
+            "Boolean(document.querySelector('#pending-override-status')?.checkVisibility())",
           ),
         )
         .toBe(false);
@@ -721,7 +757,7 @@ test("shows a mock ready after reload until a matching Topic arrives", async () 
   );
 });
 
-test("keeps an enabled or disabled mock across refreshes and reuses its saved JSON", async () => {
+test("keeps an enabled or disabled override across refreshes and reuses its saved JSON", async () => {
   test.setTimeout(45_000);
   const startupCallId = 101;
   const otherTopic = "score.pre_match";
@@ -730,13 +766,13 @@ test("keeps an enabled or disabled mock across refreshes and reuses its saved JS
     async ({ fixture, page, app, inspect, frontend, restartWorker }) => {
       const reply = app.getByRole("log", { name: "Reply frame" });
 
-      async function expectReply(id: number, mocked: boolean) {
-        const frame = mocked
+      async function expectReply(id: number, overridden: boolean) {
+        const frame = overridden
           ? [50, id, { sequence: id }, ...editedBody]
           : wireResult(id);
         await expect(reply).toHaveText(JSON.stringify(frame));
         await expect(reply).toHaveAttribute("data-trusted", "true");
-        await expectMockBadge(inspect, id, mocked ? "Mocked" : "");
+        await expectOverrideBadge(inspect, id, overridden ? "Overridden" : "");
         expect(fixture.replies.at(-1)).toEqual(wireResult(id));
       }
 
@@ -751,28 +787,28 @@ test("keeps an enabled or disabled mock across refreshes and reuses its saved JS
       await expect(page).toHaveURL(/\/sport\/football$/);
       await sendCall(app, 1);
       await expectReply(1, false);
-      await openMockEditor(inspect);
-      await applyMock(inspect);
-      await expectMockBadge(inspect, 1, "Mock armed");
-      await openMockEditor(inspect);
-      await fillMockEditor(inspect, JSON.stringify(editedBody));
+      await openOverrideEditor(inspect);
+      await applyOverride(inspect);
+      await expectOverrideBadge(inspect, 1, "Override pending");
+      await openOverrideEditor(inspect);
+      await fillOverrideEditor(inspect, JSON.stringify(editedBody));
       await expect
         .poll(() =>
           inspect(`(() => {
-            const button = document.querySelector('#mock-response-enable');
+            const button = document.querySelector('#response-override-enable');
             return button?.checkVisibility() && !button.disabled
               ? button.textContent.trim()
               : '';
           })()`),
         )
-        .toBe("Enable mock");
+        .toBe("Enable override");
       await inspect(
-        "document.querySelector('#mock-response-enable').click()",
+        "document.querySelector('#response-override-enable').click()",
         true,
       );
       await expectPreview(inspect, true);
       await expectToggle(inspect, selectedTopic, true);
-      await expectSavedMock(inspect);
+      await expectSavedOverride(inspect);
 
       await sendCall(app, 2);
       await expectReply(2, true);
@@ -789,20 +825,20 @@ test("keeps an enabled or disabled mock across refreshes and reuses its saved JS
       await restartWorker();
       await reloadAndExpect(true, 3);
       await page.bringToFront();
-      await captureDevTools(frontend, "wamp-mock-enabled.png");
+      await captureDevTools(frontend, "wamp-override-enabled.png");
 
       const held = wireCall(102, selectedTopic, selectedProcedure, "hold");
       await sendCall(app, 102, selectedTopic, selectedProcedure, "hold");
       await expect.poll(() => fixture.calls.at(-1)).toEqual(held);
-      await toggleMock(inspect, selectedTopic);
+      await toggleOverride(inspect, selectedTopic);
       await expectToggle(inspect, selectedTopic, false);
       fixture.release(102);
       await expectReply(102, false);
 
       await reloadAndExpect(false, 4);
       await page.bringToFront();
-      await captureDevTools(frontend, "wamp-mock-disabled.png");
-      await toggleMock(inspect, selectedTopic);
+      await captureDevTools(frontend, "wamp-override-disabled.png");
+      await toggleOverride(inspect, selectedTopic);
       await expectToggle(inspect, selectedTopic, true);
       await sendCall(app, 102);
       await expectReply(102, true);
@@ -828,11 +864,11 @@ test("keeps an enabled or disabled mock across refreshes and reuses its saved JS
   );
 });
 
-test("finds a reply from main search and manages multiple mocks independently", async () => {
+test("finds a reply from main search and manages multiple overrides independently", async () => {
   test.setTimeout(45_000);
   await withInspector(async ({ fixture, page, app, inspect }) => {
     const archivedTopic = "score.archived";
-    const archivedBody = [["archived mock"], { wire: "archived" }];
+    const archivedBody = [["archived override"], { wire: "archived" }];
     const reply = app.getByRole("log", { name: "Reply frame" });
 
     function search(text: string) {
@@ -843,11 +879,11 @@ test("finds a reply from main search and manages multiple mocks independently", 
       })()`);
     }
 
-    async function enableMock(id: number, topic: string, body: unknown[]) {
-      await openMockEditor(inspect, wireResult(id).slice(3), id, topic);
-      await fillMockEditor(inspect, JSON.stringify(body));
+    async function enableOverride(id: number, topic: string, body: unknown[]) {
+      await openOverrideEditor(inspect, wireResult(id).slice(3), id, topic);
+      await fillOverrideEditor(inspect, JSON.stringify(body));
       await inspect(
-        "document.querySelector('#mock-response-enable').click()",
+        "document.querySelector('#response-override-enable').click()",
         true,
       );
       await expectPreview(inspect, true);
@@ -860,8 +896,8 @@ test("finds a reply from main search and manages multiple mocks independently", 
       );
     }
 
-    async function deleteMock(topic: string) {
-      const button = `(${mockRow(topic)})?.querySelector('.persistent-mock-delete')`;
+    async function deleteOverride(topic: string) {
+      const button = `(${overrideRow(topic)})?.querySelector('.persistent-override-delete')`;
       await expect
         .poll(() => inspect(`${button}?.checkVisibility() ?? false`))
         .toBe(true);
@@ -874,16 +910,16 @@ test("finds a reply from main search and manages multiple mocks independently", 
         true,
       );
       await expect
-        .poll(() => inspect(`Boolean(${mockRow(topic)})`))
+        .poll(() => inspect(`Boolean(${overrideRow(topic)})`))
         .toBe(false);
       await expect
         .poll(() => inspect("document.activeElement?.id"))
-        .toMatch(/^(persistent-mocks-summary|message-search|show-search)$/);
+        .toMatch(/^(persistent-overrides-summary|message-search|show-search)$/);
     }
 
     await sendCall(app, 1);
     await sendCall(app, 2, archivedTopic);
-    await expectMockBadge(inspect, 2, "");
+    await expectOverrideBadge(inspect, 2, "");
     await search('"wire":2');
     await expect
       .poll(() =>
@@ -892,16 +928,16 @@ test("finds a reply from main search and manages multiple mocks independently", 
         .map((button) => button.querySelector('.request-id')?.textContent))`),
       )
       .toEqual(["#2"]);
-    await enableMock(2, archivedTopic, archivedBody);
+    await enableOverride(2, archivedTopic, archivedBody);
     await search("");
-    await enableMock(1, selectedTopic, editedBody);
+    await enableOverride(1, selectedTopic, editedBody);
     await expect
       .poll(() =>
         inspect(
-          "document.querySelector('#persistent-mocks-count').textContent",
+          "document.querySelector('#persistent-overrides-count').textContent",
         ),
       )
-      .toBe("Mocks (2)");
+      .toBe("Response Overrides (2)");
     await expectToggle(inspect, archivedTopic, true);
 
     await sendCall(app, 3, archivedTopic);
@@ -909,7 +945,7 @@ test("finds a reply from main search and manages multiple mocks independently", 
     await sendCall(app, 4);
     await expectBody(4, editedBody);
 
-    await toggleMock(inspect, archivedTopic);
+    await toggleOverride(inspect, archivedTopic);
     await expectToggle(inspect, archivedTopic, false);
     await page.reload({ waitUntil: "domcontentloaded" });
     await expectToggle(inspect, archivedTopic, false);
@@ -918,7 +954,7 @@ test("finds a reply from main search and manages multiple mocks independently", 
     await expectBody(1, wireResult(1).slice(3));
     await sendCall(app, 2);
     await expectBody(2, editedBody);
-    await toggleMock(inspect, archivedTopic);
+    await toggleOverride(inspect, archivedTopic);
     await expectToggle(inspect, archivedTopic, true);
     await sendCall(app, 3, archivedTopic);
     await expectBody(3, archivedBody);
@@ -927,7 +963,7 @@ test("finds a reply from main search and manages multiple mocks independently", 
     await expect
       .poll(() => fixture.calls.at(-1))
       .toEqual(wireCall(4, archivedTopic, selectedProcedure, "hold"));
-    await deleteMock(archivedTopic);
+    await deleteOverride(archivedTopic);
     await expectToggle(inspect, selectedTopic, true);
     fixture.release(4);
     await expectBody(4, wireResult(4).slice(3));
@@ -935,18 +971,20 @@ test("finds a reply from main search and manages multiple mocks independently", 
     await page.reload({ waitUntil: "domcontentloaded" });
     await expectToggle(inspect, selectedTopic, true);
     await expect
-      .poll(() => inspect(`Boolean(${mockRow(archivedTopic)})`))
+      .poll(() => inspect(`Boolean(${overrideRow(archivedTopic)})`))
       .toBe(false);
     await sendCall(app, 1, archivedTopic);
     await expectBody(1, wireResult(1).slice(3));
     await sendCall(app, 2);
     await expectBody(2, editedBody);
 
-    await toggleMock(inspect, selectedTopic);
+    await toggleOverride(inspect, selectedTopic);
     await expectToggle(inspect, selectedTopic, false);
-    await deleteMock(selectedTopic);
+    await deleteOverride(selectedTopic);
     await expect
-      .poll(() => inspect("document.querySelector('#persistent-mocks').hidden"))
+      .poll(() =>
+        inspect("document.querySelector('#persistent-overrides').hidden"),
+      )
       .toBe(true);
   });
 });

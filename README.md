@@ -22,13 +22,13 @@ The extension runs directly from the repository with no build step. After editin
 - Enable **Topic** from **Columns**, or click a key in JSON Preview to add that field as a custom column. Drag a column divider to resize it.
 - Use **Clear messages** to clear the current tab’s message history and keep its connection list. The extension retains the latest 1,000 frames per recognized WAMP type per connection.
 
-## Reuse a captured WAMP response
+## Response Overrides
 
 1. Select a captured `CALL` with a final server `RESULT` on an open `wamp.2.json` connection.
-2. Click **Use as mock** in **JSON preview**. Edit the prefilled `RESULT` arguments in the same pane.
-3. Click **Enable mock** to use the saved response for every matching call. **Apply once** applies it to a single matching call. Matching uses the procedure and exact `kwargs.topic` across WAMP JSON connections in the source document. A call without a topic matches another call without one.
+2. Click **Override response** in **JSON preview**. Edit the prefilled `RESULT` arguments in the same pane.
+3. Click **Enable override** to use the saved response for every matching call. **Apply once** applies it to a single matching call. Matching uses the procedure and exact `kwargs.topic` across WAMP JSON connections in the source document. A call without a topic matches another call without one.
 
-The editor accepts `[]`, `[args]`, or `[args, kwargs]`. **Mock response** in JSON preview shows the saved arguments alongside the captured **Response**. Reopen **Use as mock** on the source row to edit or apply the saved values again. The extension keeps those values in the connection's capture history, including after the one-shot rule is used.
+The editor accepts `[]`, `[args]`, or `[args, kwargs]`. **Override payload** in JSON preview shows the saved arguments alongside the captured **Response**. Reopen **Override response** on the source row to edit or apply the saved values again. The extension keeps those values in the connection's capture history, including after the one-shot rule is used.
 
 With focus in the editor, use these shortcuts:
 
@@ -41,9 +41,9 @@ With focus in the editor, use these shortcuts:
 
 In **Find**, use **Enter** for the next match and **Shift+Enter** for the previous match. Undo reverses a format operation in one step.
 
-The table shows **Mock armed** on the source row while the rule waits. When the server returns a final `RESULT` for the matching call, the extension substitutes the selected arguments in the browser and keeps the new request ID and server details. **Mocked** marks the row that used the substitute and its reply in JSON preview. Setting a mock sends no WAMP traffic. A server error or missing reply retains its usual behavior.
+The table shows **Override pending** on the source row while the rule waits. When the server returns a final `RESULT` for the matching call, the extension substitutes the saved arguments in the browser and keeps the request ID and server details. **Overridden** marks the affected row and its reply in JSON preview. Setting an override sends no WAMP traffic. A server error or missing reply retains its usual behavior.
 
-Above the table, **Mocks** lists the persistent rules for the tab. Enable, disable, or delete each rule independently. Saving a persistent rule updates the same procedure and topic. **Apply once** can override that rule for a single matching call. Rules and their enabled states are saved in `chrome.storage.session` across page refreshes and service worker restarts during the browser session. Persistent rules follow route changes made within the same page or iframe document.
+Above the table, **Response Overrides** lists the persistent rules for the tab. Enable, disable, or delete each rule independently. Saving a persistent rule updates the same procedure and topic. **Apply once** takes precedence for a single matching call. Rules and their enabled states survive inspected page refreshes and service worker restarts. Chrome clears them when you reload or update the extension itself. Persistent rules follow route changes made within the same page or iframe document.
 
 The extension records the current page and iframe URLs, including routes changed after the socket opened. On a confirmed page reload, the first replacement iframe with the saved origin and path receives the rule, regardless of its position or query string. If a call finishes before the rule is restored, its actual reply is kept. A one-shot rule expires if it misses that call. An enabled persistent rule still applies to later matches. The status above the table shows the saved procedure and topic.
 
@@ -69,7 +69,7 @@ Run `npm run typecheck` to check the capture worker, WAMP frame parser, and DevT
 
 Run `npm run format` to apply Prettier and `npm run format:check` to check formatting.
 
-With Google Chrome installed, run `npm run test:e2e` to verify message search, one-shot mocking, and persistent mocks in DevTools with a local test fixture and a temporary browser profile.
+With Google Chrome installed, run `npm run test:e2e` to verify message search, one-shot overrides, and persistent overrides in DevTools with a local test fixture and a temporary browser profile.
 
 ## Bump the extension version
 
