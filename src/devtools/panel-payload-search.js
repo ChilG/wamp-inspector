@@ -1,6 +1,8 @@
 import { revealJsonMatch } from "./panel-json-preview.js";
+import { consumeFindShortcut } from "./panel-search.js";
 
 const debounceMs = 100;
+const editorMatchBackground = "--editor-match-background";
 
 function literalPattern(term, flags = "iu") {
   return new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), flags);
@@ -100,7 +102,7 @@ function measureEditorLine(context, text, tabWidth) {
   return width;
 }
 
-function scrollEditorMatch(editor, match) {
+function revealEditorMatch(editor, match) {
   const { ownerDocument } = editor;
   const style = ownerDocument.defaultView.getComputedStyle(editor);
   const lines = editor.value.slice(0, match.start).split("\n");
@@ -117,7 +119,6 @@ function scrollEditorMatch(editor, match) {
       top - (editor.clientHeight - lineHeight) / 2,
     );
 
-  if (editor.scrollWidth <= editor.clientWidth) return;
   const context = ownerDocument.createElement("canvas").getContext("2d");
   if (!context) return;
   context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
@@ -139,6 +140,10 @@ function scrollEditorMatch(editor, match) {
       0,
       left - Math.max(0, (editor.clientWidth - right + left) / 2),
     );
+  editor.style.setProperty(
+    editorMatchBackground,
+    `${left}px ${top}px / ${right - left}px ${lineHeight}px`,
+  );
 }
 
 export class PayloadSearch {
@@ -155,7 +160,10 @@ export class PayloadSearch {
     this.previewLabel = this.input.getAttribute("aria-label");
     this.payloads = [];
     this.editor = null;
-    this.onEditorInput = () => this.queueSearch(false);
+    this.onEditorInput = () => {
+      this.editor.style.removeProperty(editorMatchBackground);
+      this.queueSearch(false);
+    };
     this.matches = [];
     this.index = -1;
     this.timer = null;
@@ -167,21 +175,11 @@ export class PayloadSearch {
     });
     inspector.addEventListener("keydown", (event) => {
       if (
-        !this.editor ||
-        (event.target !== this.editor && event.target !== this.input) ||
-        event.defaultPrevented ||
-        event.isComposing ||
-        event.altKey ||
-        event.shiftKey ||
-        event.metaKey === event.ctrlKey ||
-        event.key.toLowerCase() !== "f"
+        this.editor &&
+        (event.target === this.editor || event.target === this.input) &&
+        consumeFindShortcut(event)
       )
-        return;
-
-      event.preventDefault();
-      // Keep DevTools from forwarding the shortcut to its own Find dialog.
-      event.stopPropagation();
-      this.open();
+        this.open();
     });
     this.input.addEventListener("input", () => this.queueSearch());
     this.bar.addEventListener("keydown", (event) => {
@@ -225,7 +223,10 @@ export class PayloadSearch {
 
   setEditor(editor) {
     if (editor === this.editor) return;
-    this.editor?.removeEventListener("input", this.onEditorInput);
+    if (this.editor) {
+      this.editor.removeEventListener("input", this.onEditorInput);
+      this.editor.style.removeProperty(editorMatchBackground);
+    }
     this.editor = editor;
     if (editor) editor.addEventListener("input", this.onEditorInput);
     this.input.placeholder = editor
@@ -306,11 +307,14 @@ export class PayloadSearch {
     }
     this.target = null;
     const match = this.matches[this.index];
-    if (!match) return;
+    if (!match) {
+      this.editor?.style.removeProperty(editorMatchBackground);
+      return;
+    }
     if (this.editor) {
       if (focusEditor) this.editor.focus({ preventScroll: true });
       this.editor.setSelectionRange(match.start, match.end);
-      scrollEditorMatch(this.editor, match);
+      revealEditorMatch(this.editor, match);
       return;
     }
     const section = this.scroll.children[match.source];

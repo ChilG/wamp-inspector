@@ -281,6 +281,20 @@ test("finds, formats, and undoes edits in override JSON with keyboard shortcuts"
     const matchCount = () =>
       inspect("document.querySelector('#payload-match-count').textContent");
     const activeField = () => inspect("document.activeElement.id");
+    const highlightedMatch = () =>
+      inspect(`(() => {
+        const editor = document.querySelector('${editor}');
+        const style = getComputedStyle(editor);
+        const [left, top] = style.backgroundPosition.split(' ').map(parseFloat);
+        const [width, height] = style.backgroundSize.split(' ').map(parseFloat);
+        return {
+          offset: editor.selectionStart,
+          text: editor.value.slice(editor.selectionStart, editor.selectionEnd),
+          highlighted: style.backgroundImage !== 'none' && width > 0 && height > 0 &&
+            left >= editor.scrollLeft && left + width <= editor.scrollLeft + editor.clientWidth &&
+            top >= editor.scrollTop && top + height <= editor.scrollTop + editor.clientHeight,
+        };
+      })()`);
     const [original] = (await read())!;
     const edited = JSON.stringify(editedBody);
     const formatted = JSON.stringify(editedBody, null, 2);
@@ -324,8 +338,17 @@ test("finds, formats, and undoes edits in override JSON with keyboard shortcuts"
     await press("Enter", 0);
     await expect.poll(matchCount).toBe("2 / 3");
     await expect.poll(activeField).toBe("payload-query");
+    const firstDash = edited.indexOf("-");
+    const secondDash = edited.indexOf("-", firstDash + 1);
+    await expect
+      .poll(highlightedMatch)
+      .toEqual({ offset: secondDash, text: "-", highlighted: true });
+    await captureDevTools(frontend, "wamp-override-enter-highlight.png");
     await press("Enter", shift);
     await expect.poll(matchCount).toBe("1 / 3");
+    await expect
+      .poll(highlightedMatch)
+      .toEqual({ offset: firstDash, text: "-", highlighted: true });
     await expect.poll(read).toEqual([edited, "-"]);
     await replaceText(find, query);
     await expect.poll(matchCount).toBe("1 / 1");

@@ -255,5 +255,26 @@ test("keeps compact actions visible, named and reachable in right and short dock
         inspect("document.querySelector('#message-inspector').hidden"),
       )
       .toBe(true);
+    await expect.poll(() => insidePanel(["#message-search"])).toBe(false);
+    await inspect("document.querySelector('#show-search').focus()");
+    const findKey = {
+      key: "f",
+      code: "KeyF",
+      windowsVirtualKeyCode: 70,
+      modifiers: 4,
+    };
+    await frontend.command("Input.dispatchKeyEvent", {
+      type: "rawKeyDown",
+      ...findKey,
+    });
+    await frontend.command("Input.dispatchKeyEvent", {
+      type: "keyUp",
+      ...findKey,
+    });
+    await expect
+      .poll(() => inspect("document.activeElement.id"))
+      .toBe("message-search");
+    await expect.poll(() => insidePanel(["#message-search"])).toBe(true);
+    await capture("compact-320-find.png");
   });
 });

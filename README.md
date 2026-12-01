@@ -19,6 +19,7 @@ The extension runs directly from the repository with no build step. After editin
 - Open the toolbar popup and select a connection to view its live capture in a new WAMP Inspector tab. In DevTools, select an open or closed connection in the WAMP Inspector panel.
 - Search by topic, procedure, request ID, or any text in captured request and response payloads. Use `#ID` for an exact request ID and **Filters** to narrow by message type, response status, or latency.
 - Select a message to inspect its payload. Use **Find** in JSON Preview to search keys and values within the selected Request and Response, including collapsed branches.
+- Press **Cmd+F** on macOS or **Ctrl+F** on Windows and Linux to search the active JSON Preview tab, or the connection's message list when the preview is hidden.
 - Enable **Topic** from **Columns**, or click a key in JSON Preview to add that field as a custom column. Drag a column divider to resize it.
 - Use **Clear messages** to clear the current tab’s message history and keep its connection list. The extension retains the latest 1,000 frames per recognized WAMP type per connection.
 

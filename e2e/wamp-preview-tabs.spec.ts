@@ -9,6 +9,86 @@ async function sendCall(app: FrameLocator, procedure: string, hold = false) {
   await app.getByRole("button", { name: "Send CALL" }).click();
 }
 
+test("find shortcut follows the visible preview tab or the message list", async () => {
+  await withInspector(async ({ app, inspect, frontend }) => {
+    const activeField = () => inspect("document.activeElement.id");
+    const visibleCalls = () =>
+      inspect<string[]>(`Array.from(
+        document.querySelectorAll('#messages li:not([hidden]) .message-row'),
+      ).filter((row) => row.querySelector('.message-type').textContent === 'CALL')
+        .map((row) => row.querySelector('.preview').textContent)`);
+    const payloadMatches = () =>
+      inspect("document.querySelector('#payload-match-count').textContent");
+    const enterQuery = (query: string) =>
+      inspect(`(() => {
+        const field = document.activeElement;
+        field.value = ${JSON.stringify(query)};
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+    const find = async (modifiers: 2 | 4) => {
+      const key = { key: "f", code: "KeyF", windowsVirtualKeyCode: 70 };
+      await frontend.command("Input.dispatchKeyEvent", {
+        type: "rawKeyDown",
+        ...key,
+        modifiers,
+      });
+      await frontend.command("Input.dispatchKeyEvent", {
+        type: "keyUp",
+        ...key,
+        modifiers,
+      });
+    };
+
+    await sendCall(app, "demo.first");
+    await sendCall(app, "demo.second");
+    await expect.poll(visibleCalls).toEqual(["demo.first", "demo.second"]);
+    await inspect("document.querySelector('#clear').focus()");
+    await find(4);
+    await expect.poll(activeField).toBe("message-search");
+    await enterQuery("server-2");
+    await expect.poll(visibleCalls).toEqual(["demo.second"]);
+    await enterQuery("");
+    await inspect(
+      `Array.from(document.querySelectorAll('#messages .message-row'))
+        .filter((row) => row.querySelector('.message-type').textContent === 'CALL')
+        .forEach((row) => row.click())`,
+      true,
+    );
+
+    await inspect(
+      "document.querySelector('#preview-tabs [role=tab]').click()",
+      true,
+    );
+    await inspect("document.querySelector('#clear').focus()");
+    await find(4);
+    await expect.poll(activeField).toBe("payload-query");
+    await expect
+      .poll(() => inspect("document.activeElement.getAttribute('aria-label')"))
+      .toBe("Find a payload key or value");
+    await enterQuery("server-2");
+    await expect.poll(payloadMatches).toBe("No matches");
+    await expect.poll(visibleCalls).toEqual(["demo.first", "demo.second"]);
+
+    await inspect(
+      "document.querySelector('#preview-tabs [aria-selected=false]').click()",
+      true,
+    );
+    await find(2);
+    await expect.poll(activeField).toBe("payload-query");
+    await enterQuery("server-2");
+    await expect.poll(payloadMatches).toBe("1 / 1");
+    await expect
+      .poll(() =>
+        inspect("document.querySelector('#payload-contents mark').textContent"),
+      )
+      .toBe("server-2");
+
+    await inspect("document.querySelector('#close-inspector').click()", true);
+    await find(4);
+    await expect.poll(activeField).toBe("message-search");
+  });
+});
+
 test("opens, highlights, and restores JSON preview tabs per connection", async () => {
   test.setTimeout(45_000);
   await withInspector(async ({ fixture, page, app, inspect, frontend }) => {
