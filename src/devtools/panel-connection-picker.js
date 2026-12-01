@@ -1,4 +1,5 @@
 import { syncChildren } from "./panel-search.js";
+import { dismissPopover } from "./panel-action-popover.js";
 
 function setText(element, value) {
   if (element.textContent !== value) element.textContent = value;
@@ -53,10 +54,26 @@ export function compareSockets(first, second) {
 }
 
 export function bindSocketMetadata(socketDetails, metadata) {
+  const buttons = document.querySelectorAll(".socket-details-trigger");
   let visibleMetadata = "";
+  let invoker;
+  for (const button of buttons) {
+    button.addEventListener("click", () => {
+      invoker = button;
+    });
+  }
+  window.addEventListener("resize", () => {
+    if (!socketDetails.matches(":popover-open") || invoker?.checkVisibility())
+      return;
+    const fallback = [...buttons].find((button) => button.checkVisibility());
+    dismissPopover(socketDetails, invoker, fallback);
+  });
   return (socket) => {
-    socketDetails.hidden = !socket;
-    if (!socket) return;
+    for (const button of buttons) button.hidden = !socket;
+    if (!socket) {
+      if (socketDetails.matches(":popover-open")) socketDetails.hidePopover();
+      return;
+    }
 
     const fields = [
       ["Endpoint", socket.url || "Unknown endpoint"],
@@ -81,6 +98,25 @@ export function bindSocketMetadata(socketDetails, metadata) {
         return group;
       }),
     );
+  };
+}
+
+export function bindPreviewContext(panel) {
+  const messageLabel = panel.querySelector("#short-preview-message");
+  const targetLabel = panel.querySelector("#short-preview-target");
+  const state = panel.querySelector("#short-preview-state");
+  return (message, connection) => {
+    const label =
+      message?.id == null ? message?.type : `${message.type} #${message.id}`;
+    const target = [message?.summary, message?.topic]
+      .filter(Boolean)
+      .join(" · ");
+    setText(messageLabel, label ?? "");
+    setText(targetLabel, target);
+    targetLabel.title = target;
+    state.hidden = !connection;
+    state.dataset.state = connection?.stateCode ?? "";
+    setText(state, connection?.state ?? "");
   };
 }
 

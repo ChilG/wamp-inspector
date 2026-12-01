@@ -10,12 +10,14 @@ import { bindResponseOverride } from "./panel-response-override.js";
 import { PayloadColumns } from "./panel-payload-columns.js";
 import {
   bindConnectionPicker,
+  bindPreviewContext,
   bindSocketMetadata,
   compareSockets,
   socketKey,
   updateSocketView,
 } from "./panel-connection-picker.js";
 import { observeTabTarget, readPanelTarget } from "./panel-target.js";
+import { resizeActionPopovers } from "./panel-action-popover.js";
 import {
   EMPTY_PREVIEW,
   PreviewTabStrip,
@@ -50,6 +52,7 @@ const stream = $(".stream");
 const columnResize = new MessageColumnResize(stream);
 bindTopicColumn(stream, $("#show-topic-column"), columnResize);
 const inspector = $("#message-inspector");
+const renderPreviewContext = bindPreviewContext(inspector);
 const payloads = $("#payload-contents");
 const previewTabs = new PreviewTabStrip(
   $("#preview-tabs-bar"),
@@ -164,10 +167,10 @@ function createSocketView(key) {
 }
 
 function updateOverrideResponseTarget() {
-  setOverrideCall(
-    sockets.get(selectedSocketKey)?.socket ?? null,
-    rowViews.get(selectedMessageKey)?.message ?? null,
-  );
+  const selected = sockets.get(selectedSocketKey);
+  const message = rowViews.get(selectedMessageKey)?.message ?? null;
+  renderPreviewContext(message, selected?.presentation);
+  setOverrideCall(selected?.socket ?? null, message);
 }
 
 function updateSocketSelection() {
@@ -455,7 +458,13 @@ function renderMessageRow(message, previous) {
   badge.title = armed
     ? "Waiting for the matching CALL result"
     : "Response payload was overridden";
-  text(badge, overridden ? "Overridden" : armed ? "Override pending" : "");
+  badge.querySelector(".icon").dataset.icon = armed
+    ? "hourglass"
+    : "check-square";
+  text(
+    badge.querySelector(".override-label"),
+    overridden ? "Overridden" : armed ? "Override pending" : "",
+  );
   text(
     item.querySelector(".request-id"),
     message.id == null ? "—" : `#${message.id}`,
@@ -477,17 +486,21 @@ function renderMessageRow(message, previous) {
     topic.removeAttribute("aria-label");
   }
   text(item.querySelector(".message-time"), formatTime(message.time));
+  const pending = message.responseState === "pending";
+  const latencyValue = latency.querySelector(".latency-value");
+  latencyValue.classList.toggle("visually-hidden", pending);
+  latency.querySelector(".latency-icon").hidden = !pending;
   text(
-    latency,
+    latencyValue,
     message.latency != null
       ? `${message.latency} ms`
-      : message.responseState === "pending"
-        ? "Pending"
+      : pending
+        ? "Pending response"
         : "—",
   );
-  latency.classList.toggle("pending", message.responseState === "pending");
+  latency.classList.toggle("pending", pending);
   latency.classList.toggle("error", message.responseState === "error");
-  latency.title = message.responseType ?? "";
+  latency.title = pending ? "Pending response" : (message.responseType ?? "");
   payloadColumns.renderCells(item, message);
   return { item, button, message };
 }
@@ -570,7 +583,7 @@ function setSelectedSocket(key) {
   if (key === selectedSocketKey) return false;
   selectedSocketKey = key;
   detailRequest += 1;
-  socketDetails.open = false;
+  if (socketDetails.matches(":popover-open")) socketDetails.hidePopover();
   clearMessageView(
     key === null ? "No WAMP messages captured yet." : "Loading messages…",
   );
@@ -700,6 +713,7 @@ function resetCapture() {
 }
 
 $("#close-inspector").addEventListener("click", hideInspector);
+window.addEventListener("resize", resizeActionPopovers);
 clearButton.addEventListener("click", async () => {
   if (clearing || captureEnded) return;
   clearing = true;

@@ -5,7 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>WAMP Inspector</title>
     <link rel="stylesheet" href="../shared/theme.css" />
+    <link rel="stylesheet" href="../shared/control-icons.css" />
     <link rel="stylesheet" href="panel.css" />
+    <link rel="stylesheet" href="panel-compact.css" />
   </head>
   <body>
     <main class="shell">
@@ -14,11 +16,14 @@
         <code id="inspected-url" class="page-url clip">Reading page URL…</code>
         <button
           id="columns-button"
-          class="control"
+          class="control compact-control"
+          aria-label="Columns"
+          title="Columns"
           type="button"
           popovertarget="payload-columns"
         >
-          Columns
+          <span class="icon" data-icon="columns" aria-hidden="true"></span>
+          <span class="control-label">Columns</span>
         </button>
         <button id="clear" class="control" type="button">Clear messages</button>
       </header>
@@ -68,6 +73,17 @@
               <optgroup id="pick-closed" label="Closed connections"></optgroup>
             </select>
           </div>
+          <button
+            id="compact-socket-details"
+            class="control icon-control compact-only socket-details-trigger"
+            type="button"
+            popovertarget="socket-details"
+            aria-label="Connection details"
+            title="Connection details"
+            hidden
+          >
+            <span class="icon" data-icon="info" aria-hidden="true"></span>
+          </button>
         </div>
 
         <section class="capture" aria-label="Selected connection">
@@ -83,18 +99,31 @@
                   id="message-search"
                   class="search-input"
                   type="search"
-                  placeholder="Topic, procedure, #ID or JSON payload"
+                  placeholder="Topic, #ID, JSON…"
+                  title="Search topic, procedure, request ID or JSON payload"
                   aria-label="Search messages by topic, procedure, request ID or JSON payload"
                   autocomplete="off"
                   spellcheck="false"
                 />
                 <button
                   id="filter-button"
-                  class="control"
+                  class="control compact-control filter-control"
+                  title="Message filters"
                   type="button"
                   popovertarget="message-filters"
                 >
-                  Filters <span id="filter-count" hidden></span>
+                  <span
+                    class="icon"
+                    data-icon="filter"
+                    aria-hidden="true"
+                  ></span>
+                  <span class="control-label">Filters</span>
+                  <span
+                    id="filter-count"
+                    class="filter-count"
+                    aria-hidden="true"
+                    hidden
+                  ></span>
                 </button>
                 <output
                   id="match-count"
@@ -103,26 +132,61 @@
                 ></output>
                 <button
                   id="hide-search"
-                  class="control search-mode"
+                  class="control compact-control search-mode"
                   type="button"
                   aria-label="Close search toolbar"
+                  title="Close search toolbar"
                 >
-                  Done
+                  <span
+                    class="icon"
+                    data-icon="close"
+                    aria-hidden="true"
+                  ></span>
+                  <span class="control-label">Done</span>
                 </button>
               </div>
               <div class="capture-stats">
                 <button
                   id="show-search"
-                  class="control search-mode"
+                  class="control compact-control search-mode"
+                  title="Search messages"
                   type="button"
                   aria-expanded="false"
                   aria-controls="search-tools"
                 >
-                  Search
+                  <span
+                    class="icon"
+                    data-icon="search"
+                    aria-hidden="true"
+                  ></span>
+                  <span class="control-label">Search</span>
+                </button>
+                <button
+                  id="compact-filter-button"
+                  class="control icon-control compact-only filter-control"
+                  type="button"
+                  popovertarget="message-filters"
+                  aria-label="Filters"
+                  title="Message filters"
+                >
+                  <span
+                    class="icon"
+                    data-icon="filter"
+                    aria-hidden="true"
+                  ></span>
+                  <span
+                    id="compact-filter-count"
+                    class="filter-count"
+                    aria-hidden="true"
+                    hidden
+                  ></span>
                 </button>
                 <dl class="metrics" aria-live="polite">
                   <div>
-                    <dt>Messages</dt>
+                    <dt aria-label="Messages">
+                      <span class="wide-only">Messages</span
+                      ><span class="compact-copy">Msgs</span>
+                    </dt>
                     <dd id="message-count"></dd>
                   </div>
                   <div>
@@ -136,12 +200,16 @@
                     <dd id="avg-response"></dd>
                   </div>
                 </dl>
-                <details id="socket-details" class="socket-details">
-                  <summary class="control" aria-label="Connection details">
-                    Details
-                  </summary>
-                  <dl id="metadata"></dl>
-                </details>
+                <button
+                  id="socket-details-button"
+                  class="control socket-details-trigger"
+                  type="button"
+                  aria-label="Connection details"
+                  popovertarget="socket-details"
+                  hidden
+                >
+                  Details
+                </button>
               </div>
             </div>
             <div id="pending-override-bar" hidden>
@@ -156,6 +224,7 @@
                   >Response Overrides (0)</span
                 >
                 <span id="persistent-overrides-active" class="muted"></span>
+                <span id="compact-overrides-count" class="compact-copy"></span>
                 <span class="chevron" aria-hidden="true">›</span>
               </summary>
               <ul
@@ -223,6 +292,11 @@
               tabindex="0"
               title="Drag or use the arrow keys to resize"
             ></div>
+            <div class="short-preview-context">
+              <code id="short-preview-message"></code>
+              <code id="short-preview-target" class="clip"></code>
+              <span id="short-preview-state" class="status"></span>
+            </div>
             <header class="inspector-head">
               <h2 id="inspector-title" class="inspector-title">JSON preview</h2>
               <button
@@ -237,30 +311,35 @@
               </button>
               <button
                 id="toggle-payload-search"
-                class="control"
+                class="control compact-control"
+                aria-label="Find in payload"
                 type="button"
                 aria-controls="payload-search"
                 aria-expanded="false"
                 title="Find in payload"
               >
-                Find
+                <span class="icon" data-icon="search" aria-hidden="true"></span>
+                <span class="control-label">Find</span>
               </button>
               <button
                 id="expand-inspector"
-                class="control"
+                class="control compact-control"
+                aria-label="Expand JSON preview"
+                title="Expand JSON preview"
                 type="button"
                 aria-controls="message-inspector"
               >
-                Expand
+                <span class="icon" data-icon="expand" aria-hidden="true"></span>
+                <span class="control-label">Expand</span>
               </button>
               <button
                 id="close-inspector"
-                class="control"
+                class="control icon-control"
                 type="button"
                 aria-label="Hide JSON preview"
                 title="Hide JSON preview"
               >
-                ×
+                <span class="icon" data-icon="close" aria-hidden="true"></span>
               </button>
             </header>
             <div id="preview-tabs-bar" class="preview-tabs-bar">
@@ -278,6 +357,31 @@
               >
                 Close all tabs
               </button>
+              <button
+                id="preview-tab-actions"
+                class="control icon-control compact-only"
+                type="button"
+                popovertarget="preview-tab-menu"
+                aria-label="Tab actions"
+                title="Tab actions"
+              >
+                <span class="icon" data-icon="more" aria-hidden="true"></span>
+              </button>
+              <div
+                id="preview-tab-menu"
+                class="action-popover"
+                role="group"
+                popover
+                aria-label="Tab actions"
+              >
+                <button
+                  id="close-all-compact-tabs"
+                  class="control"
+                  type="button"
+                >
+                  Close all tabs
+                </button>
+              </div>
             </div>
             <div id="preview-body" class="inspector-content" role="tabpanel">
               <div
@@ -304,23 +408,23 @@
                 ></output>
                 <button
                   id="previous-payload-match"
-                  class="control"
+                  class="control icon-control"
                   type="button"
                   aria-label="Previous match"
                   title="Previous match (Shift+Enter)"
                   disabled
                 >
-                  ↑
+                  <span class="icon" data-icon="up" aria-hidden="true"></span>
                 </button>
                 <button
                   id="next-payload-match"
-                  class="control"
+                  class="control icon-control"
                   type="button"
                   aria-label="Next match"
                   title="Next match (Enter)"
                   disabled
                 >
-                  ↓
+                  <span class="icon" data-icon="down" aria-hidden="true"></span>
                 </button>
               </div>
               <p id="response-override-status" role="status"></p>
@@ -337,42 +441,46 @@
                 aria-label="Edit response override"
                 hidden
               >
-                <label
-                  id="response-override-label"
-                  for="response-override-body"
-                >
-                  Override payload <code>[args, kwargs]</code>
-                </label>
-                <textarea
-                  id="response-override-body"
-                  aria-describedby="response-override-error"
-                  spellcheck="false"
-                  autocapitalize="off"
-                  wrap="off"
-                ></textarea>
-                <p id="response-override-error" role="alert"></p>
-                <div class="response-override-actions">
-                  <button
-                    id="response-override-cancel"
-                    class="control"
-                    type="button"
+                <div class="response-override-fields">
+                  <label
+                    id="response-override-label"
+                    for="response-override-body"
                   >
-                    Cancel
-                  </button>
-                  <button
-                    id="response-override-apply"
-                    class="control"
-                    type="submit"
-                  >
-                    Apply once
-                  </button>
-                  <button
-                    id="response-override-enable"
-                    class="control"
-                    type="submit"
-                  >
-                    Enable override
-                  </button>
+                    Override payload <code>[args, kwargs]</code>
+                  </label>
+                  <textarea
+                    id="response-override-body"
+                    aria-describedby="response-override-error"
+                    spellcheck="false"
+                    autocapitalize="off"
+                    wrap="off"
+                  ></textarea>
+                </div>
+                <div class="response-override-footer">
+                  <p id="response-override-error" role="alert"></p>
+                  <div class="response-override-actions">
+                    <button
+                      id="response-override-cancel"
+                      class="control"
+                      type="button"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      id="response-override-apply"
+                      class="control"
+                      type="submit"
+                    >
+                      Apply once
+                    </button>
+                    <button
+                      id="response-override-enable"
+                      class="control"
+                      type="submit"
+                    >
+                      Enable override
+                    </button>
+                  </div>
                 </div>
               </form>
             </div>
@@ -387,57 +495,67 @@
       popover
       aria-labelledby="filters-heading"
     >
-      <h2 id="filters-heading">Message filters</h2>
-      <fieldset class="filter-group">
-        <legend>Type</legend>
-        <div id="filter-types" class="filter-options"></div>
-      </fieldset>
-      <fieldset class="filter-group">
-        <legend>Response</legend>
-        <div class="filter-options">
-          <label class="filter-toggle"
-            ><input
-              type="checkbox"
-              name="response"
-              value="pending"
-            />Pending</label
-          >
-          <label class="filter-toggle"
-            ><input type="checkbox" name="response" value="error" />Error</label
-          >
-          <label class="filter-toggle"
-            ><input
-              type="checkbox"
-              name="response"
-              value="success"
-            />Success</label
-          >
-        </div>
-      </fieldset>
-      <label class="latency-filter" for="minimum-latency">
-        Latency ≥
-        <input
-          id="minimum-latency"
-          class="search-input"
-          type="number"
-          min="0"
-          placeholder="Any"
-          aria-label="Minimum latency in milliseconds"
-        />
-        ms
-      </label>
-      <div class="filter-actions">
-        <button id="clear-filters" class="control" type="button">
-          Clear filters
-        </button>
+      <div class="popover-heading">
+        <h2 id="filters-heading">Message filters</h2>
         <button
           id="done-filters"
-          class="control"
+          class="control icon-control"
           type="button"
           popovertarget="message-filters"
           popovertargetaction="hide"
+          aria-label="Close message filters"
+          title="Close message filters"
         >
-          Done
+          <span class="icon" data-icon="close" aria-hidden="true"></span>
+        </button>
+      </div>
+      <div class="filter-content">
+        <fieldset class="filter-group">
+          <legend>Type</legend>
+          <div id="filter-types" class="filter-options"></div>
+        </fieldset>
+        <fieldset class="filter-group">
+          <legend>Response</legend>
+          <div class="filter-options">
+            <label class="filter-toggle"
+              ><input
+                type="checkbox"
+                name="response"
+                value="pending"
+              />Pending</label
+            >
+            <label class="filter-toggle"
+              ><input
+                type="checkbox"
+                name="response"
+                value="error"
+              />Error</label
+            >
+            <label class="filter-toggle"
+              ><input
+                type="checkbox"
+                name="response"
+                value="success"
+              />Success</label
+            >
+          </div>
+        </fieldset>
+        <label class="latency-filter" for="minimum-latency">
+          Latency ≥
+          <input
+            id="minimum-latency"
+            class="search-input"
+            type="number"
+            min="0"
+            placeholder="Any"
+            aria-label="Minimum latency in milliseconds"
+          />
+          ms
+        </label>
+      </div>
+      <div class="filter-actions">
+        <button id="clear-filters" class="control" type="button">
+          Clear filters
         </button>
       </div>
     </form>
@@ -448,7 +566,20 @@
       popover
       aria-labelledby="payload-columns-title"
     >
-      <h2 id="payload-columns-title">Columns</h2>
+      <div class="popover-heading">
+        <h2 id="payload-columns-title">Columns</h2>
+        <button
+          id="close-columns"
+          class="control icon-control"
+          type="button"
+          popovertarget="payload-columns"
+          popovertargetaction="hide"
+          aria-label="Close columns"
+          title="Close columns"
+        >
+          <span class="icon" data-icon="close" aria-hidden="true"></span>
+        </button>
+      </div>
       <label class="filter-toggle topic-column-toggle"
         ><input id="show-topic-column" type="checkbox" /> Topic</label
       >
@@ -468,11 +599,34 @@
       <ul id="payload-column-list"></ul>
     </section>
 
+    <section
+      id="socket-details"
+      class="socket-details-panel"
+      popover
+      aria-labelledby="socket-details-title"
+    >
+      <div class="popover-heading">
+        <h2 id="socket-details-title">Connection details</h2>
+        <button
+          id="close-socket-details"
+          class="control icon-control"
+          type="button"
+          popovertarget="socket-details"
+          popovertargetaction="hide"
+          aria-label="Close connection details"
+          title="Close connection details"
+        >
+          <span class="icon" data-icon="close" aria-hidden="true"></span>
+        </button>
+      </div>
+      <dl id="metadata"></dl>
+    </section>
+
     <template id="persistent-override-template">
       <li>
         <p class="persistent-override-status" role="status">
           <span class="persistent-override-state"></span>
-          <code class="persistent-override-target clip"></code>
+          <code class="persistent-override-target"></code>
         </p>
         <div class="persistent-override-actions">
           <button
@@ -486,6 +640,27 @@
           >
             Delete
           </button>
+          <button
+            class="persistent-override-more control icon-control compact-only"
+            type="button"
+            aria-label="Override actions"
+            title="Override actions"
+          >
+            <span class="icon" data-icon="more" aria-hidden="true"></span>
+          </button>
+          <div
+            class="action-popover"
+            role="group"
+            popover
+            aria-label="Override actions"
+          >
+            <button
+              class="persistent-override-delete-compact control"
+              type="button"
+            >
+              Delete override
+            </button>
+          </div>
         </div>
         <p class="persistent-override-error" role="alert" hidden></p>
       </li>
@@ -515,7 +690,14 @@
           <span class="direction"></span>
           <span class="message-kind">
             <code class="message-type clip"></code>
-            <span class="override-badge" hidden></span>
+            <span class="override-badge" hidden>
+              <span
+                class="icon"
+                data-icon="check-square"
+                aria-hidden="true"
+              ></span
+              ><span class="visually-hidden override-label"></span>
+            </span>
           </span>
           <code class="request-id muted clip"></code>
           <span class="message-context">
@@ -524,7 +706,14 @@
           </span>
           <span class="custom-column-cells"></span>
           <time class="message-time muted clip"></time>
-          <code class="latency muted clip"></code>
+          <code class="latency muted clip">
+            <span class="latency-value"></span>
+            <span
+              class="icon latency-icon"
+              data-icon="clock"
+              aria-hidden="true"
+            ></span>
+          </code>
         </button>
       </li>
     </template>

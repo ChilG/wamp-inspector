@@ -68,6 +68,20 @@ test("opens the exact WAMP connection from the toolbar and follows its source ta
     await expect
       .poll(() => popup.evaluate<number>(`${buttons}.length`))
       .toBe(7);
+    await expect
+      .poll(() =>
+        popup.evaluate(`(() => {
+        const refresh = document.querySelector('#check-tab');
+        const { width, height } = refresh.getBoundingClientRect();
+        return { width, height, label: refresh.getAttribute('aria-label'), icon: refresh.querySelector('.icon')?.dataset.icon };
+      })()`),
+      )
+      .toEqual({
+        width: 28,
+        height: 28,
+        label: "Refresh current tab",
+        icon: "refresh",
+      });
     const layout = await popup.evaluate<{
       popupWidth: number;
       contentWidth: number;

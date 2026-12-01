@@ -1,4 +1,6 @@
 import { syncChildren } from "./panel-search.js";
+import { bindActionPopover } from "./panel-action-popover.js";
+import { createControlIcon } from "../shared/control-icons.js";
 
 export const EMPTY_PREVIEW = Object.freeze({
   keys: Object.freeze([]),
@@ -80,9 +82,20 @@ export class PreviewTabStrip {
       this.endDrag();
       this.focus(this.preview.activeKey);
     });
+    const closeAll = bar.querySelector("#close-all-preview-tabs");
+    closeAll.addEventListener("click", () => close());
+    const menu = bar.querySelector("#preview-tab-menu");
+    bindActionPopover(
+      bar.querySelector("#preview-tab-actions"),
+      menu,
+      closeAll,
+    );
     bar
-      .querySelector("#close-all-preview-tabs")
-      .addEventListener("click", () => close());
+      .querySelector("#close-all-compact-tabs")
+      .addEventListener("click", () => {
+        menu.hidePopover();
+        close();
+      });
   }
 
   createEntry(key, { label, detail }) {
@@ -115,10 +128,11 @@ export class PreviewTabStrip {
     });
 
     const close = document.createElement("button");
-    close.className = "preview-tab-close";
+    close.className = "preview-tab-close icon-control";
     close.type = "button";
-    close.textContent = "×";
+    close.append(createControlIcon("close"));
     close.setAttribute("aria-label", `Close ${label}`);
+    close.title = `Close ${label}`;
     close.addEventListener("click", () => this.close(key));
 
     item.append(tab, close);

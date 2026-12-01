@@ -1,4 +1,5 @@
 import { sendCaptureRequest } from "../shared/capture-client.js";
+import { bindActionPopover } from "./panel-action-popover.js";
 
 const oneShotLabels = {
   saved: "Override saved · Waiting for frame confirmation",
@@ -43,6 +44,7 @@ export function bindResponseOverrides({ tabId, onChange }) {
   const openSearch = document.querySelector("#show-search");
   const count = document.querySelector("#persistent-overrides-count");
   const activeCount = document.querySelector("#persistent-overrides-active");
+  const compactCount = document.querySelector("#compact-overrides-count");
   const list = document.querySelector("#persistent-override-list");
   const template = document.querySelector("#persistent-override-template");
   const views = new Map();
@@ -54,6 +56,7 @@ export function bindResponseOverrides({ tabId, onChange }) {
     details.hidden = views.size === 0;
     text(count, `Response Overrides (${views.size})`);
     text(activeCount, `${active} enabled`);
+    text(compactCount, `Overrides · ${active}/${views.size} enabled`);
   }
 
   function updateView(view, override) {
@@ -82,8 +85,8 @@ export function bindResponseOverrides({ tabId, onChange }) {
 
   async function manageOverride(view, request, onSuccess, failure) {
     if (view.toggle.hasAttribute("aria-disabled")) return;
-    const actions = [view.toggle, view.remove];
-    for (const action of actions) action.setAttribute("aria-disabled", "true");
+    for (const action of view.actions)
+      action.setAttribute("aria-disabled", "true");
     showError(view.error);
     try {
       const reply = await sendCaptureRequest({
@@ -97,7 +100,8 @@ export function bindResponseOverrides({ tabId, onChange }) {
     } catch {
       showError(view.error, failure);
     } finally {
-      for (const action of actions) action.removeAttribute("aria-disabled");
+      for (const action of view.actions)
+        action.removeAttribute("aria-disabled");
       onChange();
     }
   }
@@ -106,15 +110,25 @@ export function bindResponseOverrides({ tabId, onChange }) {
     const item = template.content.firstElementChild.cloneNode(true);
     const toggle = item.querySelector(".persistent-override-toggle");
     const remove = item.querySelector(".persistent-override-delete");
+    const more = item.querySelector(".persistent-override-more");
+    const menu = item.querySelector(".action-popover");
+    const compactRemove = item.querySelector(
+      ".persistent-override-delete-compact",
+    );
     const error = item.querySelector(".persistent-override-error");
     const target = item.querySelector(".persistent-override-target");
     target.id = `persistent-override-target-${override.token}`;
+    menu.id = `persistent-override-menu-${override.token}`;
+    more.setAttribute("popovertarget", menu.id);
+    bindActionPopover(more, menu, remove);
     toggle.setAttribute("aria-describedby", target.id);
     remove.setAttribute("aria-describedby", target.id);
+    more.setAttribute("aria-describedby", target.id);
+    compactRemove.setAttribute("aria-describedby", target.id);
     const view = {
       item,
       toggle,
-      remove,
+      actions: [toggle, remove, more, compactRemove],
       error,
       target,
       override,
@@ -137,7 +151,7 @@ export function bindResponseOverrides({ tabId, onChange }) {
         "Unable to update this override. Try again.",
       );
     });
-    remove.addEventListener("click", () => {
+    function deleteOverride() {
       void manageOverride(
         view,
         { type: "delete-response-override" },
@@ -147,6 +161,13 @@ export function bindResponseOverrides({ tabId, onChange }) {
         },
         "Unable to delete this override. Try again.",
       );
+    }
+    remove.addEventListener("click", deleteOverride);
+    compactRemove.addEventListener("click", () => {
+      if (compactRemove.getAttribute("aria-disabled") === "true") return;
+      menu.hidePopover();
+      more.focus({ preventScroll: true });
+      deleteOverride();
     });
     views.set(override.token, view);
     list.append(item);
