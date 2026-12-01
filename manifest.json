@@ -1,5 +1,6 @@
 {
   "manifest_version": 3,
+  "incognito": "split",
   "name": "WAMP Inspector",
   "version": "0.1.4",
   "description": "Inspect WAMP WebSocket connections and messages in Chrome DevTools. Filter traffic, view JSON payloads, and track latency.",
