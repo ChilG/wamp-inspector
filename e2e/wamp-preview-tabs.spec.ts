@@ -30,6 +30,14 @@ test("opens, highlights, and restores JSON preview tabs per connection", async (
         "document.querySelector('#message-inspector').checkVisibility()",
       );
     const closeAll = "document.querySelector('#close-all-preview-tabs')";
+    const tabActions = "document.querySelector('#preview-tab-actions')";
+    const closeCompactTabs = async () => {
+      await inspect(`${tabActions}.click()`, true);
+      await inspect(
+        "document.querySelector('#close-all-compact-tabs').click()",
+        true,
+      );
+    };
 
     function filterMessages(query: string) {
       return inspect(`(() => {
@@ -288,7 +296,7 @@ test("opens, highlights, and restores JSON preview tabs per connection", async (
           const tab = tabs.querySelector('[aria-selected=true]').parentElement;
           const panel = document.querySelector('#message-inspector');
           const close = document.querySelector('#close-inspector');
-          const closeAll = ${closeAll};
+          const closeAll = ${tabActions};
           const payload = document.querySelector('#payload-contents');
           return tabs.scrollWidth > tabs.clientWidth &&
             tab.getBoundingClientRect().right <= tabs.getBoundingClientRect().right + 1 &&
@@ -326,7 +334,7 @@ test("opens, highlights, and restores JSON preview tabs per connection", async (
     await expect.poll(payload).toContain("RESULT");
     await expect.poll(active).toBe("CALL #3");
 
-    await inspect(`${closeAll}.click()`, true);
+    await closeCompactTabs();
     await expect.poll(tabs).toEqual([]);
     await expect.poll(panelVisible).toBe(false);
     await expect
@@ -347,7 +355,7 @@ test("opens, highlights, and restores JSON preview tabs per connection", async (
     await expect.poll(tabs).toEqual(["CALL #1"]);
 
     await filterMessages("#2");
-    await inspect(`${closeAll}.click()`, true);
+    await closeCompactTabs();
     await expect.poll(panelVisible).toBe(false);
     await expect
       .poll(() => inspect("document.activeElement?.id"))

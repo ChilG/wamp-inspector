@@ -5,8 +5,13 @@ export class PayloadPanelResize {
     this.toolbar = this.capture.querySelector(".capture-header");
     this.search = panel.querySelector(".payload-search");
     this.tabs = panel.querySelector(".preview-tabs-bar");
+    this.header = panel.querySelector(".inspector-head");
+    this.status = panel.querySelector("#response-override-status");
     this.handle = panel.querySelector("#payload-resize");
     this.expandButton = panel.querySelector("#expand-inspector");
+    this.expandLabel = this.expandButton.querySelector(".control-label");
+    this.expandIcon = this.expandButton.querySelector(".icon");
+    this.shortViewport = window.matchMedia("(max-height: 360px)");
     this.requestedHeight = null;
     this.expanded = false;
     this.drag = null;
@@ -32,6 +37,7 @@ export class PayloadPanelResize {
     const observer = new ResizeObserver(() => this.update());
     observer.observe(this.capture);
     observer.observe(this.toolbar);
+    this.shortViewport.addEventListener("change", () => this.update());
   }
 
   bounds() {
@@ -39,19 +45,34 @@ export class PayloadPanelResize {
       0,
       this.capture.clientHeight - this.toolbar.offsetHeight,
     );
+    if (this.panel.hasAttribute("data-short-focus"))
+      return { min: available, max: available };
     const reservedForMessages = Math.min(54, Math.floor(available * 0.45));
-    const max = available - reservedForMessages;
+    const chromeHeight =
+      this.header.offsetHeight +
+      this.tabs.offsetHeight +
+      this.search.offsetHeight +
+      this.status.offsetHeight +
+      1;
+    const max = Math.min(
+      available,
+      Math.max(chromeHeight, available - reservedForMessages),
+    );
     const editing = this.panel.hasAttribute("data-editing");
     const min = Math.min(
       max,
       (editing ? 164 : 84) + this.search.offsetHeight + this.tabs.offsetHeight,
-      Math.floor(available * (editing ? 0.62 : 0.4)),
+      Math.max(chromeHeight, Math.floor(available * (editing ? 0.62 : 0.4))),
     );
     return { min, max };
   }
 
   update() {
     if (this.panel.hidden) return;
+    const shortFocus =
+      this.shortViewport.matches &&
+      (this.panel.hasAttribute("data-editing") || !this.search.hidden);
+    this.panel.toggleAttribute("data-short-focus", shortFocus);
     const { min, max } = this.bounds();
     const requested = this.expanded ? max : this.requestedHeight;
     if (requested === null)
@@ -68,8 +89,14 @@ export class PayloadPanelResize {
     this.handle.setAttribute("aria-valuenow", height);
     this.handle.setAttribute("aria-valuetext", `${height} pixels high`);
     this.panel.toggleAttribute("data-expanded", this.expanded);
-    this.expandButton.textContent = this.expanded ? "Restore" : "Expand";
-    this.expandButton.disabled = !this.expanded && max <= height;
+    const label = this.expanded ? "Restore" : "Expand";
+    if (this.expandLabel.textContent !== label)
+      this.expandLabel.textContent = label;
+    this.expandIcon.dataset.icon = this.expanded ? "restore" : "expand";
+    this.expandButton.title = `${label} JSON preview`;
+    this.expandButton.setAttribute("aria-label", this.expandButton.title);
+    this.expandButton.disabled =
+      shortFocus || (!this.expanded && max <= height);
   }
 
   resizeTo(height) {

@@ -1,3 +1,5 @@
+import { createControlIcon } from "../shared/control-icons.js";
+
 const storageKey = "wamp.payloadColumns";
 const defaultWidth = 140;
 const missing = "—";
@@ -197,9 +199,10 @@ export class PayloadColumns {
         name.textContent = column.label;
         path.textContent = describeColumn(column);
         remove.type = "button";
-        remove.className = "control";
-        remove.textContent = "Remove";
-        remove.setAttribute("aria-label", `Remove ${column.label} column`);
+        remove.className = "control icon-control";
+        remove.append(createControlIcon("remove"));
+        remove.title = `Remove ${column.label} column`;
+        remove.setAttribute("aria-label", remove.title);
         remove.addEventListener("click", () =>
           this.setColumns(this.columns.filter(({ id }) => id !== column.id)),
         );

@@ -94,13 +94,17 @@ h1 {
   color: var(--muted);
 }
 .control {
-  padding: 3px 8px;
+  min-block-size: 28px;
+  padding: 0 8px;
   border: 1px solid var(--control-border);
   border-radius: 4px;
   color: var(--muted);
   background: var(--control);
   font-size: 11px;
   white-space: nowrap;
+}
+.control.icon-control {
+  padding: 0;
 }
 .control:hover {
   background: var(--selection);
@@ -349,9 +353,6 @@ h1 {
   flex: 1;
   max-width: 440px;
 }
-#filter-count::before {
-  content: "· ";
-}
 .match-count {
   color: var(--muted);
   font: 11px/1.4 var(--mono);
@@ -496,39 +497,11 @@ h1 {
   color: var(--text);
   font: 650 11px/1.4 var(--mono);
 }
-.socket-details {
-  position: relative;
-}
 summary {
   list-style: none;
 }
 summary::-webkit-details-marker {
   display: none;
-}
-.socket-details dl {
-  position: absolute;
-  z-index: 3;
-  top: calc(100% + 5px);
-  right: 0;
-  width: min(300px, calc(100vw - 20px));
-  padding: 8px 10px;
-  background: var(--canvas);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  box-shadow: 0 4px 12px #0008;
-}
-.socket-details dl div {
-  display: grid;
-  grid-template-columns: 90px minmax(0, 1fr);
-  gap: 5px;
-  padding: 3px 0;
-}
-.socket-details dt {
-  color: var(--muted);
-}
-.socket-details dd {
-  overflow-wrap: anywhere;
-  font: 11px/1.4 var(--mono);
 }
 
 .stream {
@@ -672,20 +645,18 @@ summary::-webkit-details-marker {
   font-weight: 700;
 }
 .override-badge {
-  flex: none;
-  max-inline-size: 100%;
-  padding: 1px 4px;
+  display: inline-grid;
+  place-items: center;
+  inline-size: 18px;
+  block-size: 18px;
+  flex: 0 0 18px;
   border-radius: 3px;
   color: var(--purple);
   background: var(--purple-tint);
-  font-size: 10px;
-  font-weight: 650;
-  line-height: 14px;
-  overflow-wrap: anywhere;
 }
 .override-badge[data-armed] {
   color: var(--amber);
-  background: var(--control);
+  background: #352e27;
 }
 .message-context {
   display: contents;
@@ -723,12 +694,15 @@ summary::-webkit-details-marker {
 .inspector {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-inline-size: 0;
   grid-template-rows: auto auto minmax(0, 1fr);
   background: var(--sidebar);
   border-top: 1px solid var(--selection-line);
 }
 .inspector-content {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
@@ -829,7 +803,7 @@ summary::-webkit-details-marker {
 }
 .preview-tab,
 .preview-tab-close {
-  min-height: 27px;
+  min-height: 34px;
   border: 0;
   color: var(--muted);
 }
@@ -846,9 +820,11 @@ summary::-webkit-details-marker {
   color: var(--text);
 }
 .preview-tab-close {
-  flex: none;
-  padding-inline: 7px;
-  font-size: 13px;
+  align-self: center;
+  inline-size: 24px;
+  block-size: 24px;
+  min-block-size: 24px;
+  border-radius: 4px;
 }
 .preview-tab-close:hover {
   background: var(--control);
@@ -865,11 +841,18 @@ summary::-webkit-details-marker {
 }
 .response-override-editor {
   display: grid;
-  grid-template-rows: auto minmax(64px, 1fr) auto auto;
-  gap: 5px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+}
+.response-override-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(28px, 1fr);
+  gap: 4px;
   min-height: 0;
   overflow: auto;
-  padding: 6px 10px;
+  padding: 4px 8px;
 }
 #response-override-label code {
   color: var(--muted);
@@ -889,17 +872,23 @@ summary::-webkit-details-marker {
 }
 #response-override-error {
   color: var(--red);
+  overflow-wrap: anywhere;
+}
+#response-override-error:not(:empty) {
+  max-block-size: 44px;
+  overflow: auto;
+  padding: 4px 8px 0;
+}
+.response-override-footer {
+  border-top: 1px solid var(--line);
+  background: var(--toolbar);
 }
 .response-override-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 6px;
-}
-#close-inspector {
-  font-size: 15px;
-  line-height: 18px;
-  padding: 1px 6px;
+  gap: 4px;
+  padding: 4px 8px;
 }
 .payload-search {
   display: flex;
@@ -1176,9 +1165,6 @@ button.json-key:hover {
   .toolbar .page-url {
     display: none;
   }
-  .toolbar .control {
-    padding-inline: 6px;
-  }
   .metrics {
     column-gap: 7px;
   }
@@ -1190,8 +1176,5 @@ button.json-key:hover {
   }
   .capture-stats {
     gap: 5px;
-  }
-  .metric-response-word {
-    display: none;
   }
 }

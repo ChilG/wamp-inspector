@@ -1,3 +1,5 @@
+import { dismissPopover } from "./panel-action-popover.js";
+
 function indexMessageRow({ item, message }) {
   const {
     type,
@@ -69,6 +71,9 @@ export class MessageSearch {
     this.minimum = document.querySelector("#minimum-latency");
     this.filterButton = document.querySelector("#filter-button");
     this.filterCount = document.querySelector("#filter-count");
+    this.compactFilterButton = document.querySelector("#compact-filter-button");
+    this.compactFilterCount = document.querySelector("#compact-filter-count");
+    this.filterTrigger = this.filterButton;
     this.matchCount = document.querySelector("#match-count");
     this.bar = document.querySelector(".capture-bar");
     this.showButton = document.querySelector("#show-search");
@@ -131,13 +136,25 @@ export class MessageSearch {
       this.setSearchOpen(false);
       this.showButton.focus();
     });
+    for (const button of [this.filterButton, this.compactFilterButton]) {
+      button.addEventListener("click", () => {
+        this.filterTrigger = button;
+      });
+    }
     this.form.addEventListener("beforetoggle", (event) => {
       if (event.newState === "open") this.positionPopover();
     });
     window.addEventListener("resize", () => {
       if (!this.form.matches(":popover-open")) return;
-      this.setSearchOpen(true);
-      this.positionPopover();
+      if (this.filterTrigger.checkVisibility()) this.positionPopover();
+      else {
+        const fallback = [
+          this.filterButton,
+          this.compactFilterButton,
+          this.showButton,
+        ].find((button) => button.checkVisibility());
+        dismissPopover(this.form, this.filterTrigger, fallback);
+      }
     });
   }
 
@@ -152,7 +169,7 @@ export class MessageSearch {
   }
 
   positionPopover() {
-    const { bottom, left } = this.filterButton.getBoundingClientRect();
+    const { bottom, left } = this.filterTrigger.getBoundingClientRect();
     this.form.style.setProperty("--filter-top", `${bottom + 5}px`);
     this.form.style.setProperty("--filter-left", `${left}px`);
   }
@@ -196,16 +213,20 @@ export class MessageSearch {
       filters.types.length +
       filters.responses.length +
       Number(filters.minimumLatency !== null);
-    this.filterCount.textContent = String(active);
-    this.filterCount.hidden = active === 0;
-    this.filterButton.toggleAttribute("data-active", active > 0);
-    this.showButton.toggleAttribute(
-      "data-active",
-      Boolean(query) || active > 0,
-    );
+    const filterLabel = active ? `Filters, ${active} active` : "Filters";
+    for (const [button, badge] of [
+      [this.filterButton, this.filterCount],
+      [this.compactFilterButton, this.compactFilterCount],
+    ]) {
+      badge.textContent = String(active);
+      badge.hidden = active === 0;
+      button.toggleAttribute("data-active", active > 0);
+      button.setAttribute("aria-label", filterLabel);
+    }
+    this.showButton.toggleAttribute("data-active", Boolean(query));
     this.showButton.setAttribute(
       "aria-label",
-      Boolean(query) || active > 0 ? "Search, filters active" : "Search",
+      query ? "Search, query active" : "Search",
     );
     const count = `${matches} / ${this.rows.length}`;
     if (this.matchCount.textContent !== count)

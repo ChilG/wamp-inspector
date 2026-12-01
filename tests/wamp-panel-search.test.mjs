@@ -8,15 +8,22 @@ function captureSearch(t, messages) {
     return form;
   });
   const rows = messages.map((message) => ({ item: {}, message }));
-  const control = { toggleAttribute() {}, setAttribute() {} };
+  const control = () => ({
+    toggleAttribute() {},
+    setAttribute(name, value) {
+      this[name] = value;
+    },
+  });
   const search = Object.assign(Object.create(MessageSearch.prototype), {
     input: { value: "" },
     form,
     minimum: { valueAsNumber: NaN },
-    filterButton: control,
+    filterButton: control(),
     filterCount: {},
+    compactFilterButton: control(),
+    compactFilterCount: {},
     matchCount: {},
-    showButton: control,
+    showButton: control(),
     list: { children: rows.map(({ item }) => item) },
     empty: {},
     stream: {},
@@ -30,6 +37,9 @@ function captureSearch(t, messages) {
   return {
     form,
     minimum: search.minimum,
+    searchButton: search.showButton,
+    compactFilterButton: search.compactFilterButton,
+    compactFilterCount: search.compactFilterCount,
     search(query) {
       search.input.value = query;
       search.apply();
@@ -73,11 +83,15 @@ test("main search finds request and response payloads without enabling a filter"
   assert.deepEqual(view.search("  COMPETITIONname  "), [12]);
   assert.deepEqual(view.search("euroleague"), [12]);
   assert.deepEqual(view.search("Real Madrid"), [12, 112]);
+  assert.equal(view.searchButton["aria-label"], "Search, query active");
+  assert.equal(view.compactFilterCount.hidden, true);
   assert.equal(requestReads, 1);
 
   view.form.append("type", "CALL");
   view.form.append("response", "success");
   assert.deepEqual(view.search("Real Madrid"), [12]);
+  assert.equal(view.compactFilterButton["aria-label"], "Filters, 2 active");
+  assert.equal(view.compactFilterCount.textContent, "2");
   view.minimum.valueAsNumber = 31;
   assert.deepEqual(view.search("Real Madrid"), []);
 });

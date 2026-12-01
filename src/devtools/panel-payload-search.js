@@ -235,6 +235,8 @@ export class PayloadSearch {
       "aria-label",
       editor ? "Find in override JSON" : this.previewLabel,
     );
+    this.toggle.title = editor ? "Find in override JSON" : "Find in payload";
+    this.toggle.setAttribute("aria-label", this.toggle.title);
     if (!this.bar.hidden) this.search();
   }
 

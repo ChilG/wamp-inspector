@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>WAMP Inspector</title>
     <link rel="stylesheet" href="../shared/theme.css" />
+    <link rel="stylesheet" href="../shared/control-icons.css" />
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
@@ -16,7 +17,15 @@
         <section aria-labelledby="tab-heading" class="tab-check">
           <div class="tab-check-heading">
             <h2 id="tab-heading">Current tab</h2>
-            <button id="check-tab" type="button">Refresh</button>
+            <button
+              id="check-tab"
+              class="icon-control"
+              type="button"
+              aria-label="Refresh current tab"
+              title="Refresh current tab"
+            >
+              <span class="icon" data-icon="refresh" aria-hidden="true"></span>
+            </button>
           </div>
           <div id="tab-details" class="tab-details" hidden>
             <p id="tab-name" class="tab-name"></p>

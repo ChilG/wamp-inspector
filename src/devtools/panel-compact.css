@@ -1,0 +1,252 @@
+.compact-only,
+.compact-copy,
+.compact-control > .icon,
+.short-preview-context {
+  display: none;
+}
+
+.search-input {
+  min-block-size: 28px;
+}
+
+.filter-count {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 14px;
+  min-block-size: 14px;
+  padding-inline: 2px;
+  border-radius: 3px;
+  background: #3a5575;
+  color: var(--text);
+  font: 10px/1 var(--mono);
+}
+
+.filter-popover:popover-open {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.filter-content {
+  min-block-size: 0;
+  overflow: auto;
+}
+
+.popover-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.popover-heading h2 {
+  font-size: 12px;
+}
+
+.action-popover,
+.socket-details-panel {
+  position: fixed;
+  margin: 0;
+  border: 1px solid var(--control-border);
+  border-radius: 6px;
+  background: var(--toolbar);
+  color: var(--text);
+  box-shadow: 0 5px 18px #0009;
+}
+
+.action-popover {
+  inset: var(--action-top) var(--action-right) auto auto;
+  padding: 4px;
+}
+
+.action-popover[data-above] {
+  translate: 0 -100%;
+}
+
+.socket-details-panel {
+  --details-top: min(88px, 25dvh);
+  inset: var(--details-top) 8px auto auto;
+  inline-size: min(320px, calc(100vw - 16px));
+  max-block-size: calc(100dvh - var(--details-top) - 8px);
+  padding: 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+#metadata div {
+  display: grid;
+  grid-template-columns: 80px minmax(0, 1fr);
+  gap: 8px;
+  padding-block: 3px;
+}
+
+#metadata dt {
+  color: var(--muted);
+}
+
+#metadata dd {
+  overflow-wrap: anywhere;
+  font: 11px/1.4 var(--mono);
+}
+
+#payload-column-list .icon-control {
+  inline-size: 24px;
+  block-size: 24px;
+  min-block-size: 24px;
+}
+
+.latency-icon {
+  vertical-align: middle;
+}
+
+.persistent-override-target {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 520px) {
+  .compact-only:not([hidden]),
+  .compact-control:not([hidden]) {
+    display: inline-grid;
+    place-items: center;
+  }
+
+  .compact-control {
+    inline-size: 28px;
+    block-size: 28px;
+    padding: 0;
+  }
+
+  .compact-control > .icon {
+    display: inline-grid;
+  }
+
+  .filter-control:not([hidden]) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    inline-size: auto;
+    min-inline-size: 28px;
+    padding-inline: 6px;
+  }
+
+  .compact-copy {
+    display: inline;
+  }
+
+  .wide-only,
+  .compact-control > .control-label,
+  .metric-response-word,
+  #socket-details-button,
+  #persistent-overrides-count,
+  #persistent-overrides-active,
+  #close-all-preview-tabs,
+  .persistent-override-delete {
+    display: none;
+  }
+
+  .toolbar,
+  .capture-bar,
+  .capture-stats,
+  .search-tools,
+  .inspector-head,
+  .payload-search,
+  .preview-tabs-bar,
+  .persistent-override-actions {
+    gap: 4px;
+  }
+
+  .toolbar,
+  .capture-bar,
+  .inspector-head,
+  .payload-search,
+  .socket-select {
+    padding-inline: 8px;
+  }
+
+  .toolbar,
+  .inspector-head,
+  .payload-search {
+    padding-block: 4px;
+  }
+
+  .inspector-head {
+    min-block-size: 37px;
+  }
+
+  .inspector-title {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .capture-stats {
+    justify-content: flex-start;
+  }
+
+  .metrics {
+    margin-inline-start: 4px;
+    gap: 2px 8px;
+  }
+
+  .socket-select {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 4px;
+  }
+
+  .preview-tabs-bar {
+    padding-inline-end: 8px;
+  }
+
+  .preview-tabs {
+    gap: 4px;
+  }
+
+  #persistent-override-list li {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 8px;
+  }
+
+  .persistent-override-status {
+    display: grid;
+    gap: 2px;
+  }
+}
+
+.workspace:has(.inspector[data-short-focus]:not([hidden])) {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.workspace:has(.inspector[data-short-focus]:not([hidden]))
+  > :is(.sidebar, .socket-select),
+.capture:has(.inspector[data-short-focus]:not([hidden]))
+  > :is(.capture-header, .stream),
+.inspector[data-short-focus] .inspector-resize {
+  display: none;
+}
+
+.capture:has(.inspector[data-short-focus]:not([hidden])) {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.inspector[data-short-focus] {
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+}
+
+.inspector[data-short-focus] .short-preview-context {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+}
+
+#short-preview-message {
+  color: var(--blue);
+  white-space: nowrap;
+}
+
+#short-preview-state {
+  margin-inline-start: auto;
+}
